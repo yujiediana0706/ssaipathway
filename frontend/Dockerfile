@@ -23,6 +23,9 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
+# 服务器无 IPv6 出口，但 Google 域名会解析出 AAAA；强制 IPv4 避免 gRPC 连接卡住
+ENV NODE_OPTIONS="--dns-result-order=ipv4first"
+ENV GRPC_DNS_RESOLVER=native
 
 # 创建非 root 用户
 RUN addgroup --system --gid 1001 nodejs
