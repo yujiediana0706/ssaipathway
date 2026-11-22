@@ -65,11 +65,14 @@ function LoginInner() {
     (async () => {
       try {
         const qs = inviteParam ? `?code=${encodeURIComponent(inviteParam)}` : "";
-        const r = await fetch(`/api/auth/invite${qs}`, {
-          cache: "no-store",
-          signal: AbortSignal.timeout(12000),
-        });
-        const d = r.ok ? await r.json() : null;
+        // 单次网络抖动不应让用户看到“校验失败”：3 次尝试、每次 6 秒超时
+        const r = await fetchWithRetry(`/api/auth/invite${qs}`, { cache: "no-store" }, 3, 6000);
+        if (!active) return;
+        if (!r || !r.ok) {
+          setInviteCheckFailed(true);
+          return;
+        }
+        const d = await r.json().catch(() => null);
         if (!active) return;
         if (!d) {
           setInviteCheckFailed(true);
@@ -111,6 +114,28 @@ function LoginInner() {
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
+  // 网络抖动/服务端 5xx 时带超时重试；4xx 视为明确结果，不重试
+  const fetchWithRetry = async (
+    input: string,
+    init?: RequestInit,
+    attempts = 3,
+    timeoutMs = 6000
+  ): Promise<Response | null> => {
+    for (let i = 0; i < attempts; i++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(input, { ...init, signal: ctrl.signal });
+        clearTimeout(timer);
+        if (res.ok || (res.status >= 400 && res.status < 500)) return res;
+      } catch {
+        clearTimeout(timer);
+      }
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 400 * Math.pow(3, i)));
+    }
+    return null;
+  };
+
   const inviteErrorMessage = (reason?: string): string => {
     if (reason === "used") return t("invite.used");
     if (reason === "exhausted") return t("invite.exhausted");
@@ -148,21 +173,29 @@ function LoginInner() {
         const code = inviteCode.trim();
         let resolvedType = inviteType;
         if (code) {
-          const res = await fetch("/api/auth/invite", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code, email: email.trim() }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) {
-            setError(inviteErrorMessage(data.reason));
-            return;
+          const res = await fetchWithRetry(
+            "/api/auth/invite",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code, email: email.trim() }),
+            },
+            3,
+            8000
+          );
+          if (res) {
+            const data = await res.json().catch(() => ({}));
+            // 只有拿到明确的否定结果才阻断；网络/5xx 失败交给注册后的 claim 判定
+            if (!res.ok || data.ok === false) {
+              setError(inviteErrorMessage(data.reason));
+              return;
+            }
+            if (data.type === "peer" || data.type === "coach") {
+              resolvedType = data.type;
+              setInviteType(data.type);
+            }
+            setInviteProblem("");
           }
-          if (data.type === "peer" || data.type === "coach") {
-            resolvedType = data.type;
-            setInviteType(data.type);
-          }
-          setInviteProblem("");
         }
         setSignupInProgress(true);
         const { needsConfirmation, emailSent: sent, error: err } = await signUp(name, email, password);
@@ -170,12 +203,17 @@ function LoginInner() {
         // 注册成功后立即激活一次性邀请码，并记录身份类型用于后续路径
         if (!err && code && resolvedType) {
           try {
-            const claim = await fetch("/api/auth/invite/claim", {
-              method: "POST",
-              headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-              body: JSON.stringify({ code }),
-            });
-            if (!claim.ok) {
+            const claim = await fetchWithRetry(
+              "/api/auth/invite/claim",
+              {
+                method: "POST",
+                headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+                body: JSON.stringify({ code }),
+              },
+              3,
+              8000
+            );
+            if (!claim || !claim.ok) {
               setError(t("invite.claimFailed"));
               setSignupInProgress(false);
               return;
