@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { useRouter } from "@/i18n/routing";
 import { useTranslations, useLocale } from "next-intl";
 import { storeUser, syncUserToSupabase } from "@/lib/userStore";
-import { useAuth } from "@/lib/auth";
 import { track } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
 import { Button } from "@/components/ui/Button";
@@ -40,12 +39,6 @@ export default function OnboardingPage() {
     target: "",
   });
   const [error, setError] = useState("");
-
-  const { profile, user } = useAuth();
-
-  // 从首页点「开始职业诊断」始终从头开始；
-  // 账号里的名字只作为可选项提示，不自动写进输入框。
-  const suggestedName = profile?.name || user?.displayName || "";
 
   const totalSteps = 4;
   const progress = (step / totalSteps) * 100;
@@ -164,15 +157,6 @@ export default function OnboardingPage() {
                 autoFocus
                 className="input-primary py-3 text-base"
               />
-              {suggestedName && !form.name.trim() && (
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, name: suggestedName })}
-                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-brand-border hover:text-brand"
-                >
-                  {locale === "zh" ? `继续使用 ${suggestedName}` : `Continue as ${suggestedName}`}
-                </button>
-              )}
             </StepContainer>
           )}
 

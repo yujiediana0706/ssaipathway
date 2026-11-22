@@ -267,9 +267,9 @@ export default function CoachDetailPage({ params }: { params: Promise<{ id: stri
             )}
           </section>
 
-          <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 text-xs leading-6 text-amber-900">
-            <h2 className="text-sm font-semibold">{t("disclaimer.title")}</h2>
-            <p className="mt-1.5">{t("disclaimer.body")}</p>
+          <section className="border-t border-border pt-4 text-[11px] leading-5 text-muted-foreground">
+            <h2 className="text-xs font-semibold text-foreground">{t("disclaimer.title")}</h2>
+            <p className="mt-1">{t("disclaimer.body")}</p>
           </section>
           </div>
 

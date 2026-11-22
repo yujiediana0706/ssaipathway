@@ -703,7 +703,6 @@ function ExploreInner() {
       {/* 匿名采集前置告知：AI 生成 + 数据出境 */}
       <div className="border-b border-amber-200/80 bg-amber-50/80 px-4 py-2 text-center text-[11px] leading-5 text-amber-800">
         <p>{t("disclosure.ai")}</p>
-        <p>{t("disclosure.transfer")}</p>
       </div>
 
       {/* 消息滚动区 */}
@@ -831,6 +830,13 @@ function ExploreInner() {
           )}
 
           {/* 简历上传按钮 */}
+          {stage === "resume" && isAdvancing && (
+            <div className="flex items-center gap-2 rounded-xl border border-brand-border bg-brand-soft px-3 py-2 text-xs text-brand">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand-border border-t-brand" />
+              {t("resume.uploading")}
+            </div>
+          )}
+
           {showResumeButtons && (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
