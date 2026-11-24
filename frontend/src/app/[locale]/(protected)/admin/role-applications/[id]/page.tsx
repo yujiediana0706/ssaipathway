@@ -496,6 +496,16 @@ export default function ApplicationDetailPage() {
                   </button>
                 </>
               )}
+              {canDecide && !isMine && app.reviewer_email && !lease && (
+                <button
+                  type="button"
+                  onClick={() => void act("release_review")}
+                  disabled={!!busy}
+                  className="rounded-lg border border-amber-300 px-3 py-1.5 text-xs text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                >
+                  强制释放认领
+                </button>
+              )}
               {canReturn && (canClaim || isMine) && (
                 <button
                   type="button"

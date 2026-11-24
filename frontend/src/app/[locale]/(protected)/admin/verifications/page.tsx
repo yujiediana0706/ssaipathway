@@ -220,6 +220,8 @@ export default function AdminVerificationsPage() {
       const d = await res.json();
       if (!res.ok) {
         setMsg(d.error || "认领失败");
+        // 已被其他管理员认领时也进入详情，至少能看到谁在审、还能做什么
+        if (res.status === 409) router.push(`/admin/role-applications/${id}`);
         return;
       }
       // 认领后直接进入审批详情，避免“按钮消失后无处可去”
