@@ -65,6 +65,48 @@ export interface StatusHistoryEntry {
   reason?: string | null;
 }
 
+/** AI 首审维度评分 */
+export interface AIReviewDimension {
+  key: string;
+  label: string;
+  label_en: string;
+  score: number;
+  note: string;
+}
+
+export type AIVerdict = "pass" | "needs_human" | "reject";
+
+/**
+ * AI 首审结论：只做建议与风险标注，永远不改变申请状态。
+ * status=failed 表示 AI 不可用（降级），管理员可直接人工审核。
+ */
+export interface ApplicationAIReview {
+  status: "pending" | "done" | "failed";
+  score: number;
+  verdict: AIVerdict;
+  summary: string;
+  dimensions: AIReviewDimension[];
+  risks: string[];
+  reasons: string[];
+  model: string;
+  reviewed_at: string;
+  error?: string | null;
+}
+
+export function pendingAIReview(): ApplicationAIReview {
+  return {
+    status: "pending",
+    score: 0,
+    verdict: "needs_human",
+    summary: "AI 首审已排队，正在生成结论",
+    dimensions: [],
+    risks: [],
+    reasons: [],
+    model: "pending",
+    reviewed_at: "",
+  };
+}
+
 export interface RoleApplication {
   id: string;
   user_id: string;
@@ -83,6 +125,10 @@ export interface RoleApplication {
   reviewed_by: string | null;
   reviewed_by_email: string | null;
   cooldown_until: string | null;
+  ai_review: ApplicationAIReview | null;
+  supplement_reason: string | null;
+  supplement_requested_at: string | null;
+  supplement_requested_by_email: string | null;
   status_history: StatusHistoryEntry[];
   created_at: string;
   updated_at: string;
@@ -90,6 +136,8 @@ export interface RoleApplication {
   waiting_hours?: number | null;
   handle_minutes?: number | null;
   overdue?: boolean;
+  /** 当前认领租约剩余分钟；未认领或已过期时为 null */
+  lease_remaining_minutes?: number | null;
 }
 
 export const FORBIDDEN_FIELDS = [
@@ -143,6 +191,10 @@ function parseApp(id: string, row: Record<string, unknown>): RoleApplication {
     reviewed_by: (row.reviewed_by as string) ?? null,
     reviewed_by_email: (row.reviewed_by_email as string) ?? null,
     cooldown_until: (row.cooldown_until as string) ?? null,
+    ai_review: (row.ai_review as ApplicationAIReview) ?? null,
+    supplement_reason: (row.supplement_reason as string) ?? null,
+    supplement_requested_at: (row.supplement_requested_at as string) ?? null,
+    supplement_requested_by_email: (row.supplement_requested_by_email as string) ?? null,
     status_history: (row.status_history as StatusHistoryEntry[]) ?? [],
     created_at: (row.created_at as string) ?? "",
     updated_at: (row.updated_at as string) ?? "",
@@ -156,13 +208,23 @@ function decorate(app: RoleApplication): RoleApplication {
     app.review_started_at && app.reviewed_at
       ? Math.max(0, Math.round((new Date(app.reviewed_at).getTime() - new Date(app.review_started_at).getTime()) / 60000))
       : null;
+  const leaseRemaining =
+    app.status === "under_review" && app.review_started_at
+      ? Math.max(
+          0,
+          Math.round(
+            REVIEW_LEASE_HOURS * 60 - (Date.now() - new Date(app.review_started_at).getTime()) / 60000,
+          ),
+        )
+      : null;
   return {
     ...app,
     waiting_hours: waiting,
     handle_minutes: handleMinutes,
+    lease_remaining_minutes: leaseRemaining && leaseRemaining > 0 ? leaseRemaining : null,
     overdue:
       !app.reviewed_at &&
-      ["submitted", "under_review"].includes(app.status) &&
+      ["submitted", "under_review", "needs_info"].includes(app.status) &&
       (waiting ?? 0) > OVERDUE_HOURS,
   };
 }
@@ -245,7 +307,7 @@ export async function getMyRoleState(userId: string): Promise<MyRoleState> {
     getLatestApplication(userId),
   ]);
 
-  const pending = application && ["submitted", "under_review"].includes(application.status)
+  const pending = application && ["submitted", "under_review", "needs_info"].includes(application.status)
     ? application.requested_role
     : null;
   const cooldownUntil = application?.cooldown_until ?? null;
@@ -257,7 +319,12 @@ export async function getMyRoleState(userId: string): Promise<MyRoleState> {
 
   let message = "你还没有身份，可以申请成为 Peer 或 Coach";
   if (hasRole) message = `你当前是${ROLE_LABEL[userRole.role]}${userRole.roleStatus === "suspended" ? "（已暂停）" : ""}`;
-  else if (pending) message = `你的${ROLE_LABEL[pending]}申请正在${APP_STATUS_LABEL[application!.status]}`;
+  else if (pending) {
+    message =
+      application!.status === "needs_info"
+        ? `你的${ROLE_LABEL[pending]}申请需要补充材料，修改后可直接重新提交`
+        : `你的${ROLE_LABEL[pending]}申请正在${APP_STATUS_LABEL[application!.status]}`;
+  }
   else if (application?.status === "rejected") message = "申请被驳回，可查看原因后重新提交";
   else if (application?.status === "approved") message = `你的${ROLE_LABEL[application.requested_role]}申请已通过`;
   else if (cooldownActive) message = `已撤回申请，${new Date(cooldownUntil!).toLocaleDateString("zh-CN")} 后可重新申请`;
@@ -371,7 +438,12 @@ export async function saveApplication(input: SaveApplicationInput): Promise<Role
 
   const existing = await getLatestApplication(user.id);
   if (existing) {
-    if (["submitted", "under_review"].includes(existing.status)) {
+    // 审核中的申请允许申请人修改材料后重新提交（会重置认领与 AI 首审），
+    // 但必须先撤回才能更换申请身份类型。
+    if (
+      ["submitted", "under_review", "needs_info"].includes(existing.status) &&
+      existing.requested_role !== requestedRole
+    ) {
       throw new RoleError(
         ERR.APPLICATION_EXISTS,
         `你已有一份${ROLE_LABEL[existing.requested_role]}申请正在审核中，如需更换身份请先撤回`,
@@ -404,15 +476,25 @@ export async function saveApplication(input: SaveApplicationInput): Promise<Role
 
   const fromStatus: ApplicationStatus = existing?.status ?? "draft";
   const toStatus: ApplicationStatus = submit ? "submitted" : "draft";
-  if (existing && submit) assertApplicationTransition(fromStatus, "submitted");
+  if (existing && submit && fromStatus !== toStatus) {
+    assertApplicationTransition(fromStatus, "submitted");
+  }
 
+  const resubmitReason =
+    fromStatus === "needs_info"
+      ? "补充材料后重新提交"
+      : fromStatus === "rejected"
+        ? "重新提交"
+        : ["submitted", "under_review"].includes(fromStatus)
+          ? "修改材料后重新提交"
+          : null;
   const historyEntry: StatusHistoryEntry = {
     from: fromStatus,
     to: toStatus,
     at: now,
     actor_id: user.id,
     actor_email: user.email,
-    reason: existing?.status === "rejected" ? "重新提交" : null,
+    reason: resubmitReason,
   };
 
   const payload: Record<string, unknown> = {
@@ -447,6 +529,11 @@ export async function saveApplication(input: SaveApplicationInput): Promise<Role
     payload.reviewed_by = null;
     payload.reviewed_by_email = null;
     payload.cooldown_until = null;
+    payload.supplement_reason = null;
+    payload.supplement_requested_at = null;
+    payload.supplement_requested_by_email = null;
+    // 每轮提交都重新跑 AI 首审；先落 pending，后台完成后覆盖
+    payload.ai_review = pendingAIReview();
     // 保留上一轮驳回原因供学员查看，重新提交后仍在历史里
   }
 
@@ -483,7 +570,7 @@ export async function withdrawApplication(input: {
     : await getLatestApplication(input.user.id);
   if (!app) throw new RoleError(ERR.NOT_FOUND, "没有可撤回的申请", 404);
   if (app.user_id !== input.user.id) throw new RoleError(ERR.NOT_ADMIN, "无权操作该申请", 403);
-  if (!["submitted", "under_review", "draft"].includes(app.status)) {
+  if (!["submitted", "under_review", "needs_info", "draft"].includes(app.status)) {
     throw new RoleError(
       ERR.INVALID_TRANSITION,
       `当前状态（${APP_STATUS_LABEL[app.status]}）不可撤回`,
@@ -537,6 +624,35 @@ export async function getApplicationById(id: string): Promise<RoleApplication | 
   return parseApp(snap.id, snap.data()!);
 }
 
+/** 重新排队 AI 首审（只重置 ai_review，不触碰状态机） */
+export async function resetApplicationAIReview(applicationId: string): Promise<void> {
+  await db().collection(APP_COLLECTION).doc(applicationId).set(
+    { ai_review: pendingAIReview(), ai_review_updated_at: isoNow() },
+    { merge: true },
+  );
+}
+
+/** AI 首审结果落库（只写 ai_review，不触碰状态机） */
+export async function saveApplicationAIReview(
+  applicationId: string,
+  review: ApplicationAIReview,
+): Promise<void> {
+  const now = isoNow();
+  await db().collection(APP_COLLECTION).doc(applicationId).set(
+    { ai_review: review, ai_review_updated_at: now, updated_at: now },
+    { merge: true },
+  );
+  await writeAudit({
+    actor: { id: "system", email: "ai-review@system" },
+    action: "role_application_ai_reviewed",
+    entity: "role_application",
+    entityId: applicationId,
+    toStatus: review.status,
+    reason: review.summary,
+    meta: { score: review.score, verdict: review.verdict, model: review.model },
+  });
+}
+
 // ─── 管理员：列表 / 抢占 / 决策 ────────────────────────────────
 export interface ListApplicationsFilter {
   status?: "pending" | "reviewed" | "all" | ApplicationStatus;
@@ -548,8 +664,9 @@ export async function listApplications(filter: ListApplicationsFilter = {}): Pro
   const snap = await db().collection(APP_COLLECTION).limit(500).get();
   let rows = snap.docs.map((d) => parseApp(d.id, d.data()));
   const status = filter.status ?? "pending";
-  if (status === "pending") rows = rows.filter((r) => ["submitted", "under_review"].includes(r.status));
-  else if (status === "reviewed") rows = rows.filter((r) => ["approved", "rejected"].includes(r.status));
+  if (status === "pending") {
+    rows = rows.filter((r) => ["submitted", "under_review", "needs_info"].includes(r.status));
+  } else if (status === "reviewed") rows = rows.filter((r) => ["approved", "rejected"].includes(r.status));
   else if (status !== "all") rows = rows.filter((r) => r.status === status);
   if (filter.overdueOnly) rows = rows.filter((r) => r.overdue);
   if (filter.reviewerId) rows = rows.filter((r) => r.reviewer_id === filter.reviewerId);
@@ -621,6 +738,140 @@ export async function beginReview(input: {
     fromStatus: "submitted",
     toStatus: "under_review",
     reason: "开始审核",
+  });
+
+  return (await getApplicationById(input.applicationId))!;
+}
+
+/** 释放认领：申请回到待审核，其他管理员可接手（仅认领人或管理员可释放） */
+export async function releaseReview(input: {
+  actor: AuditActor;
+  applicationId: string;
+  reason?: string;
+}): Promise<RoleApplication> {
+  const ref = db().collection(APP_COLLECTION).doc(input.applicationId);
+  const reason = (input.reason || "").trim() || "释放认领，退回待审核";
+
+  await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new RoleError(ERR.NOT_FOUND, "申请不存在", 404);
+    const app = parseApp(snap.id, snap.data()!);
+    if (app.status !== "under_review") {
+      throw new RoleError(
+        ERR.INVALID_TRANSITION,
+        `当前状态（${APP_STATUS_LABEL[app.status]}）不可释放认领`,
+        409,
+      );
+    }
+    const leaseActive =
+      !!app.review_started_at &&
+      Date.now() - new Date(app.review_started_at).getTime() < REVIEW_LEASE_HOURS * 3600 * 1000;
+    if (app.reviewer_id && app.reviewer_id !== input.actor.id && leaseActive) {
+      throw new RoleError(
+        ERR.NOT_ADMIN,
+        "当前认领租约仍在有效期内，只有认领人可释放；租约到期后管理员可强制释放",
+        403,
+      );
+    }
+    assertApplicationTransition(app.status, "submitted");
+    const now = isoNow();
+    tx.set(
+      ref,
+      {
+        status: "submitted",
+        reviewer_id: null,
+        reviewer_email: null,
+        review_started_at: null,
+        updated_at: now,
+        status_history: [
+          ...app.status_history,
+          {
+            from: "under_review",
+            to: "submitted",
+            at: now,
+            actor_id: input.actor.id,
+            actor_email: input.actor.email,
+            reason,
+          },
+        ],
+      },
+      { merge: true },
+    );
+  });
+
+  await writeAudit({
+    actor: input.actor,
+    action: "role_application_review_released",
+    entity: "role_application",
+    entityId: input.applicationId,
+    fromStatus: "under_review",
+    toStatus: "submitted",
+    reason,
+  });
+
+  return (await getApplicationById(input.applicationId))!;
+}
+
+/** 退回补充材料：申请人修改后可重新提交（会重新跑 AI 首审） */
+export async function returnForInfo(input: {
+  actor: AuditActor;
+  applicationId: string;
+  reason: string;
+}): Promise<RoleApplication> {
+  const reason = (input.reason || "").trim();
+  if (!reason) throw new RoleError(ERR.REASON_REQUIRED, "退回补充材料必须填写需要补充的内容", 400);
+  const ref = db().collection(APP_COLLECTION).doc(input.applicationId);
+
+  await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new RoleError(ERR.NOT_FOUND, "申请不存在", 404);
+    const app = parseApp(snap.id, snap.data()!);
+    if (app.user_id === input.actor.id) {
+      throw new RoleError(ERR.SELF_REVIEW, "不能审核自己提交的申请", 403);
+    }
+    if (!["submitted", "under_review"].includes(app.status)) {
+      throw new RoleError(
+        ERR.INVALID_TRANSITION,
+        `当前状态（${APP_STATUS_LABEL[app.status]}）不可退回补充材料`,
+        409,
+      );
+    }
+    assertApplicationTransition(app.status, "needs_info");
+    const now = isoNow();
+    tx.set(
+      ref,
+      {
+        status: "needs_info",
+        reviewer_id: null,
+        reviewer_email: null,
+        review_started_at: null,
+        supplement_reason: reason,
+        supplement_requested_at: now,
+        supplement_requested_by_email: input.actor.email,
+        updated_at: now,
+        status_history: [
+          ...app.status_history,
+          {
+            from: app.status,
+            to: "needs_info",
+            at: now,
+            actor_id: input.actor.id,
+            actor_email: input.actor.email,
+            reason,
+          },
+        ],
+      },
+      { merge: true },
+    );
+  });
+
+  await writeAudit({
+    actor: input.actor,
+    action: "role_application_returned_for_info",
+    entity: "role_application",
+    entityId: input.applicationId,
+    toStatus: "needs_info",
+    reason,
   });
 
   return (await getApplicationById(input.applicationId))!;

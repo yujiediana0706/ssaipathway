@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { getAuthedUser } from "@/lib/firebaseAdmin";
 import { ERR, toErrorResponse, writeAudit } from "@/lib/roles";
 import {
@@ -50,13 +50,28 @@ export async function POST(request: Request) {
   }
 
   try {
+    const submit = body.submit !== false;
     const app = await saveApplication({
       user: { id: user.id, email: user.email, name: user.name },
       requestedRole: body.requested_role === "coach" ? "coach" : "peer",
       profile: body.profile,
       materials: body.materials,
-      submit: body.submit !== false,
+      submit,
     });
+
+    // 提交后自动跑 AI 首审；放在响应之后执行，不阻塞申请人。
+    // AI 失败也只写 failed 结论，人工审核链路不受影响。
+    if (submit) {
+      after(async () => {
+        try {
+          const { runAndStoreApplicationAIReview } = await import("@/lib/roleApplicationAI");
+          await runAndStoreApplicationAIReview(app.id);
+        } catch (err) {
+          console.error("[roles/application] AI review failed:", err);
+        }
+      });
+    }
+
     return NextResponse.json({ application: app });
   } catch (err) {
     const { body: errBody, status } = toErrorResponse(err);

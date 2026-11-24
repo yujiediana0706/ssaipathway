@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useRouter } from "@/i18n/routing";
+import { Link, useRouter } from "@/i18n/routing";
 import { useAuth } from "@/lib/auth";
 import { authHeaders } from "@/lib/firebase";
 import { track } from "@/lib/analyticsClient";
@@ -51,7 +51,7 @@ interface ApplicationProfile {
 interface RoleApplicationView {
   id: string;
   requested_role: "peer" | "coach";
-  status: "draft" | "submitted" | "under_review" | "approved" | "rejected" | "withdrawn";
+  status: "draft" | "submitted" | "under_review" | "needs_info" | "approved" | "rejected" | "withdrawn";
   profile: ApplicationProfile;
   materials: {
     education_docs: CoachDoc[];
@@ -63,6 +63,8 @@ interface RoleApplicationView {
   submitted_at: string | null;
   reviewed_at: string | null;
   cooldown_until: string | null;
+  supplement_reason: string | null;
+  supplement_requested_at: string | null;
 }
 
 interface MyRoleState {
@@ -83,6 +85,7 @@ const STATUS_TITLES: Record<string, string> = {
   draft: "草稿（尚未提交）",
   submitted: "已提交，等待审核",
   under_review: "审核中",
+  needs_info: "待补充材料",
   approved: "审核通过",
   rejected: "已驳回",
   withdrawn: "已撤回",
@@ -154,6 +157,15 @@ function DocUploader({ title, hint, kind, docs, onChange, required, accent }: {
     onChange([...docs, data.doc as CoachDoc]);
   };
 
+  const preview = async (doc: CoachDoc) => {
+    const res = await fetch(`/api/coach-docs/view?path=${encodeURIComponent(doc.path)}`, {
+      headers: await authHeaders(),
+    });
+    const data = await res.json();
+    if (res.ok && data.url) window.open(data.url, "_blank", "noopener");
+    else setErr(data.error || t("docs.uploadFailed"));
+  };
+
   return (
     <div className={`rounded-2xl border p-4 ${accent ? "border-amber-200 bg-amber-50/50" : "border-border bg-white"}`}>
       <div className="flex items-start justify-between gap-3">
@@ -182,14 +194,25 @@ function DocUploader({ title, hint, kind, docs, onChange, required, accent }: {
         <ul className="mt-3 space-y-1.5">
           {docs.map((d) => (
             <li key={d.path} className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 text-xs">
-              <span className="truncate pr-2">📎 {d.name}</span>
               <button
                 type="button"
-                onClick={() => onChange(docs.filter((x) => x.path !== d.path))}
-                className="shrink-0 text-muted-foreground hover:text-red-500"
+                onClick={() => void preview(d)}
+                className="min-w-0 flex-1 truncate pr-2 text-left text-brand hover:underline"
               >
-                {t("docs.delete")}
+                📎 {d.name}
               </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button type="button" onClick={() => void preview(d)} className="text-muted-foreground hover:text-brand">
+                  {t("docs.preview")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChange(docs.filter((x) => x.path !== d.path))}
+                  className="text-muted-foreground hover:text-red-500"
+                >
+                  {t("docs.delete")}
+                </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -401,8 +424,10 @@ export default function BecomeCoachPage() {
 
   const app = myState?.application ?? null;
   const status = app?.status ?? null;
-  const locked = !!app && ["submitted", "under_review", "approved"].includes(app.status);
+  // 审核中仍允许申请人修改材料并重新提交（会重置认领与 AI 首审）；仅审核通过后进入只读
+  const locked = !!app && app.status === "approved";
   const canEdit = !locked;
+  const editingWhilePending = !!app && ["submitted", "under_review"].includes(app.status);
   const rejected = status === "rejected";
   const roleActive = !!myState && myState.role !== "none" && myState.roleStatus === "active";
 
@@ -469,11 +494,23 @@ export default function BecomeCoachPage() {
           {app?.status === "under_review" && (
             <p className="mt-2 text-xs text-amber-700">管理员正在审核你的材料，请耐心等待。</p>
           )}
+          {app?.status === "needs_info" && (
+            <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2.5">
+              <p className="text-xs font-semibold text-orange-800">{t("banners.needsInfoTitle")}</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-orange-800">{app.supplement_reason || t("banners.needsInfoFallback")}</p>
+              <p className="mt-1.5 text-[11px] text-orange-700/80">{t("banners.needsInfoHint")}</p>
+            </div>
+          )}
           {app?.status === "approved" && (
-            <p className="mt-2 text-xs text-emerald-700">
-              审核通过，身份已生效
-              {myState?.role === "coach" ? "，你已获得 Coach 徽章。" : "，你已获得 Peer 徽章。"}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <p className="text-xs text-emerald-700">
+                审核通过，身份已生效
+                {myState?.role === "coach" ? "，你已获得 Coach 徽章。" : "，你已获得 Peer 徽章。"}
+              </p>
+              <Link href="/coach/profile" className="rounded-full border border-emerald-300 px-3 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50">
+                {t("banners.manageProfile")}
+              </Link>
+            </div>
           )}
           {rejected && (
             <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5">
@@ -512,6 +549,11 @@ export default function BecomeCoachPage() {
 
         {canEdit && (
           <>
+        {editingWhilePending && (
+          <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-800">
+            {t("banners.editWarning")}
+          </div>
+        )}
 
         {/* 身份类型：Peer / Coach（二选一） */}
         <section className="mt-6">
@@ -745,7 +787,13 @@ export default function BecomeCoachPage() {
         <div className="mt-6 flex items-center gap-3">
           <button onClick={submit} disabled={saving}
             className="rounded-full bg-brand px-8 py-2.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50">
-            {saving ? t("actions.saving") : rejected ? "重新提交申请" : "提交申请"}
+            {saving
+              ? t("actions.saving")
+              : rejected
+                ? t("actions.resubmit")
+                : editingWhilePending || app?.status === "needs_info"
+                  ? t("actions.saveAndResubmit")
+                  : t("actions.submit")}
           </button>
           {myState?.role !== "none" && (
             <button onClick={() => router.push("/coach/manage")}

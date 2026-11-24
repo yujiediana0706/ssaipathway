@@ -92,7 +92,8 @@
     "otherTitle": "Other supporting materials (optional)",
     "otherHint": "Awards, portfolio, case studies — help students get to know you",
     "certTitle": "Coaching credentials (required for Coaches)",
-    "certHint": "ICF / ACC / PCC, GCDF, career planner, counselor certificates, etc. — at least 1. Once your documents are approved, the Coach badge will be shown on your profile."
+    "certHint": "ICF / ACC / PCC, GCDF, career planner, counselor certificates, etc. — at least 1. Once your documents are approved, the Coach badge will be shown on your profile.",
+    "preview": "Preview"
   },
   "errors": {
     "avatarUploadFailed": "Avatar upload failed",
@@ -106,6 +107,15 @@
     "saving": "Saving…",
     "save": "Save changes",
     "submit": "Submit and publish profile",
-    "manageSlots": "Set up slots"
+    "manageSlots": "Set up slots",
+    "resubmit": "Resubmit application",
+    "saveAndResubmit": "Save changes and resubmit"
+  },
+  "banners": {
+    "editWarning": "You can update and resubmit while under review. Resubmitting resets the current review claim and reruns the AI first-pass review.",
+    "needsInfoTitle": "The reviewer needs more information",
+    "needsInfoFallback": "Please update your materials and resubmit according to the review note.",
+    "needsInfoHint": "Update below and resubmit directly; no cooldown required.",
+    "manageProfile": "Manage my profile"
   }
 }

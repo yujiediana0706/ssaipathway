@@ -92,7 +92,8 @@
     "otherTitle": "其他补充材料（可选）",
     "otherHint": "获奖、作品、案例等，帮助学员了解你",
     "certTitle": "职业资格证书（Coach 必填）",
-    "certHint": "ICF / ACC / PCC、GCDF、生涯规划师、心理咨询师等教练类证书，至少 1 份；材料审核通过后即可在你的主页展示 Coach 认证"
+    "certHint": "ICF / ACC / PCC、GCDF、生涯规划师、心理咨询师等教练类证书，至少 1 份；材料审核通过后即可在你的主页展示 Coach 认证",
+    "preview": "预览"
   },
   "errors": {
     "avatarUploadFailed": "头像上传失败",
@@ -106,6 +107,15 @@
     "saving": "保存中…",
     "save": "保存修改",
     "submit": "提交并开通主页",
-    "manageSlots": "去设置档期"
+    "manageSlots": "去设置档期",
+    "resubmit": "重新提交申请",
+    "saveAndResubmit": "保存修改并重新提交"
+  },
+  "banners": {
+    "editWarning": "你可以在审核过程中修改并重新提交材料。重新提交会重置当前的认领进度，并重新执行 AI 首审。",
+    "needsInfoTitle": "管理员需要你补充材料",
+    "needsInfoFallback": "请按审核意见补充材料后重新提交。",
+    "needsInfoHint": "在下方修改材料后可直接重新提交，无需等待冷却。",
+    "manageProfile": "维护我的资料"
   }
 }

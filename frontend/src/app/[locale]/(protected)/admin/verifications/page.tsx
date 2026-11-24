@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Link, useRouter } from "@/i18n/routing";
 import { authHeaders } from "@/lib/firebase";
-import { track } from "@/lib/analyticsClient";
 
-type Tab = "pending" | "reviewed" | "bookings" | "admins";
-type AppStatus = "draft" | "submitted" | "under_review" | "approved" | "rejected" | "withdrawn";
+type Tab = "pending" | "reviewed" | "changes" | "bookings" | "admins";
+type AppStatus = "draft" | "submitted" | "under_review" | "needs_info" | "approved" | "rejected" | "withdrawn";
 
 interface DocItem {
   path: string;
@@ -44,6 +44,26 @@ interface ApplicationView {
   waiting_hours: number | null;
   handle_minutes: number | null;
   overdue: boolean;
+  lease_remaining_minutes?: number | null;
+  supplement_reason?: string | null;
+  ai_review?: {
+    status: "pending" | "done" | "failed";
+    score: number;
+    verdict: "pass" | "needs_human" | "reject";
+    summary: string;
+  } | null;
+}
+
+interface ChangeRequest {
+  id: string;
+  user_email: string;
+  user_name: string;
+  status: "pending" | "approved" | "rejected";
+  current_tier: "peer" | "mentor";
+  requested_tier: "peer" | "mentor";
+  changes: { field: string; label: string; from: string; to: string }[];
+  requested_at: string;
+  reason: string | null;
 }
 
 interface AdminRecord {
@@ -60,12 +80,19 @@ const STATUS_LABEL: Record<AppStatus, string> = {
   draft: "草稿",
   submitted: "待审核",
   under_review: "审核中",
+  needs_info: "待补充材料",
   approved: "已通过",
   rejected: "已驳回",
   withdrawn: "已撤回",
 };
 
 const ROLE_LABEL: Record<string, string> = { peer: "Peer", coach: "Coach" };
+
+const AI_VERDICT_LABEL: Record<string, string> = {
+  pass: "AI 建议通过",
+  needs_human: "AI 存疑",
+  reject: "AI 建议驳回",
+};
 
 function fmtTime(iso?: string | null) {
   if (!iso) return "-";
@@ -105,9 +132,11 @@ function DocLink({ doc, label, kind }: { doc: DocItem; label: string; kind: "材
 }
 
 export default function AdminVerificationsPage() {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("pending");
   const [pending, setPending] = useState<ApplicationView[]>([]);
   const [reviewed, setReviewed] = useState<ApplicationView[]>([]);
+  const [changes, setChanges] = useState<ChangeRequest[]>([]);
   const [bookings, setBookings] = useState<Record<string, unknown>[]>([]);
   const [admins, setAdmins] = useState<AdminRecord[]>([]);
   const [bootstrap, setBootstrap] = useState<{ active: boolean; emails: string[] } | null>(null);
@@ -116,7 +145,6 @@ export default function AdminVerificationsPage() {
   const [forbidden, setForbidden] = useState(false);
   const [canBootstrap, setCanBootstrap] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [adminEmail, setAdminEmail] = useState("");
   const [adminReason, setAdminReason] = useState("");
@@ -124,11 +152,12 @@ export default function AdminVerificationsPage() {
 
   const load = useCallback(async () => {
     const headers = await authHeaders();
-    const [pendRes, revRes, bookRes, admRes] = await Promise.all([
+    const [pendRes, revRes, bookRes, admRes, chgRes] = await Promise.all([
       fetch("/api/admin/role-applications?status=pending", { headers }),
       fetch("/api/admin/role-applications?status=reviewed", { headers }),
       fetch("/api/admin/verifications", { headers }),
       fetch("/api/admin/admins", { headers }),
+      fetch("/api/admin/coach-changes", { headers }),
     ]);
     if (pendRes.status === 403) {
       // M5：非管理员时可申请“首个管理员引导”，真正的提权由显式 POST 完成
@@ -144,8 +173,10 @@ export default function AdminVerificationsPage() {
     const rev = revRes.ok ? await revRes.json() : { applications: [] };
     const book = bookRes.ok ? await bookRes.json() : { bookings: [] };
     const adm = admRes.ok ? await admRes.json() : { admins: [], me: null, bootstrap: null };
+    const chg = chgRes.ok ? await chgRes.json() : { requests: [] };
     setPending(pend.applications ?? []);
     setReviewed(rev.applications ?? []);
+    setChanges(chg.requests ?? []);
     setBookings(book.bookings ?? []);
     setAdmins(adm.admins ?? []);
     setBootstrap(adm.bootstrap ?? null);
@@ -181,42 +212,42 @@ export default function AdminVerificationsPage() {
     setBusyId(id);
     setMsg(null);
     try {
-      const res = await fetch("/api/admin/role-applications", {
+      const res = await fetch(`/api/admin/role-applications/${id}`, {
         method: "POST",
         headers: await authHeaders(),
-        body: JSON.stringify({ applicationId: id, action: "begin_review" }),
+        body: JSON.stringify({ action: "begin_review" }),
       });
+      const d = await res.json();
       if (!res.ok) {
-        const d = await res.json();
-        setMsg(d.error || "抢占审核失败");
+        setMsg(d.error || "认领失败");
+        return;
       }
-      await load();
+      // 认领后直接进入审批详情，避免“按钮消失后无处可去”
+      router.push(`/admin/role-applications/${id}`);
     } finally {
       setBusyId(null);
     }
   };
 
-  const decide = async (app: ApplicationView, action: "approve" | "reject" | "suspend" | "restore") => {
-    const reason = (reasons[app.id] ?? "").trim();
-    if (!reason) {
-      setMsg("请先填写审核原因（会写入审计日志，驳回时学员可见）");
-      return;
-    }
-    setBusyId(app.id);
+  const decideChange = async (req: ChangeRequest, action: "approve" | "reject") => {
+    const reason = window.prompt(
+      action === "approve" ? "确认通过该资料变更，请填写原因（必填）：" : "确认驳回该资料变更，请填写原因（必填）：",
+    );
+    if (!reason || !reason.trim()) return;
+    setBusyId(req.id);
     setMsg(null);
     try {
-      const res = await fetch("/api/admin/role-applications", {
+      const res = await fetch("/api/admin/coach-changes", {
         method: "POST",
         headers: await authHeaders(),
-        body: JSON.stringify({ applicationId: app.id, action, reason }),
+        body: JSON.stringify({ requestId: req.id, action, reason: reason.trim() }),
       });
       const d = await res.json();
       if (!res.ok) {
         setMsg(d.error || "操作失败");
         return;
       }
-      track("role_application_review_decided", { action, requested_role: app.requested_role });
-      setReasons((prev) => ({ ...prev, [app.id]: "" }));
+      setMsg(action === "approve" ? "已通过资料变更，展示资料已更新。" : "已驳回资料变更，原资料保持不变。");
       await load();
     } finally {
       setBusyId(null);
@@ -335,6 +366,7 @@ export default function AdminVerificationsPage() {
           {([
             ["pending", `待审核（${pending.length}）`],
             ["reviewed", "已审核"],
+            ["changes", `资料变更（${changes.filter((c) => c.status === "pending").length}）`],
             ["bookings", "预约列表"],
             ["admins", "管理员"],
           ] as [Tab, string][]).map(([k, label]) => (
@@ -374,8 +406,35 @@ export default function AdminVerificationsPage() {
                       </h2>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {app.user_email} · 提交于 {fmtTime(app.submitted_at)} · 已等待 {app.waiting_hours ?? "-"} 小时
-                        {app.reviewer_email ? ` · 审核人 ${app.reviewer_email}` : ""}
+                        {app.reviewer_email
+                          ? ` · 审核人 ${app.reviewer_email}${
+                              app.lease_remaining_minutes ? `（租约剩余约 ${app.lease_remaining_minutes} 分钟）` : "（租约已过期）"
+                            }`
+                          : " · 尚未认领"}
                       </p>
+                      {app.ai_review && (
+                        <p className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                          {app.ai_review.status === "pending" && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">AI 首审进行中…</span>
+                          )}
+                          {app.ai_review.status === "failed" && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-700">AI 首审未完成（可人工直审）</span>
+                          )}
+                          {app.ai_review.status === "done" && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 ${
+                                app.ai_review.verdict === "pass"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : app.ai_review.verdict === "reject"
+                                    ? "bg-rose-50 text-rose-700"
+                                    : "bg-amber-50 text-amber-700"
+                              }`}
+                            >
+                              {AI_VERDICT_LABEL[app.ai_review.verdict]} · {app.ai_review.score} 分
+                            </span>
+                          )}
+                        </p>
+                      )}
                       <p className="mt-1 text-sm text-muted-foreground">{p.headline || "未填写一句话介绍"}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {[p.companies?.join(" · "), p.schools?.join(" · ")].filter(Boolean).join(" | ")}
@@ -397,23 +456,19 @@ export default function AdminVerificationsPage() {
                           onClick={() => void beginReview(app.id)}
                           className="rounded-full border border-brand-border px-4 py-2 text-sm font-medium text-brand hover:bg-brand-light disabled:opacity-50"
                         >
-                          开始审核
+                          {busyId === app.id ? "认领中…" : "开始审核"}
                         </button>
                       )}
-                      <button
-                        disabled={busyId === app.id || (app.status === "under_review" && !mine)}
-                        onClick={() => void decide(app, "approve")}
-                        className="rounded-full bg-brand px-5 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-40"
+                      <Link
+                        href={`/admin/role-applications/${app.id}`}
+                        className={`rounded-full px-5 py-2 text-sm font-medium ${
+                          app.status === "under_review" && mine
+                            ? "bg-brand text-white hover:bg-brand-hover"
+                            : "border border-border text-muted-foreground hover:border-brand hover:text-brand"
+                        }`}
                       >
-                        通过
-                      </button>
-                      <button
-                        disabled={busyId === app.id || (app.status === "under_review" && !mine)}
-                        onClick={() => void decide(app, "reject")}
-                        className="rounded-full border border-border px-5 py-2 text-sm font-medium text-muted-foreground hover:border-rose-300 hover:text-rose-600 disabled:opacity-40"
-                      >
-                        驳回
-                      </button>
+                        {app.status === "under_review" ? (mine ? "继续审批" : "查看详情") : "查看详情"}
+                      </Link>
                     </div>
                   </div>
 
@@ -427,15 +482,6 @@ export default function AdminVerificationsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-3">
-                    <textarea
-                      value={reasons[app.id] ?? ""}
-                      onChange={(e) => setReasons((prev) => ({ ...prev, [app.id]: e.target.value }))}
-                      rows={2}
-                      placeholder="审核原因（必填）：通过/驳回都会写入审计日志，驳回原因对学员可见"
-                      className="w-full rounded-xl border border-border bg-white px-3 py-2 text-sm outline-none focus:border-brand"
-                    />
-                  </div>
                 </article>
               );
             })}
@@ -460,6 +506,69 @@ export default function AdminVerificationsPage() {
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">{app.reason || "无原因"}</p>
               </div>
+            ))}
+          </div>
+        )}
+
+        {/* ── 资料变更 ── */}
+        {tab === "changes" && (
+          <div className="mt-6 space-y-4">
+            {changes.length === 0 && (
+              <div className="rounded-2xl border border-border bg-white p-10 text-center text-sm text-muted-foreground">
+                暂无资料变更申请。
+              </div>
+            )}
+            {changes.map((req) => (
+              <article key={req.id} className="rounded-2xl border border-border bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold text-brand">
+                      {req.user_name || req.user_email}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] ${
+                          req.status === "pending"
+                            ? "bg-amber-50 text-amber-700"
+                            : req.status === "approved"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-rose-50 text-rose-700"
+                        }`}
+                      >
+                        {req.status === "pending" ? "待复核" : req.status === "approved" ? "已通过" : "已驳回"}
+                      </span>
+                    </h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {req.user_email} · 提交于 {fmtTime(req.requested_at)} · 身份{" "}
+                      {req.current_tier === "mentor" ? "Coach" : "Peer"} → {req.requested_tier === "mentor" ? "Coach" : "Peer"}
+                    </p>
+                  </div>
+                  {req.status === "pending" && (
+                    <div className="flex gap-2">
+                      <button
+                        disabled={busyId === req.id}
+                        onClick={() => void decideChange(req, "approve")}
+                        className="rounded-full bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
+                      >
+                        通过变更
+                      </button>
+                      <button
+                        disabled={busyId === req.id}
+                        onClick={() => void decideChange(req, "reject")}
+                        className="rounded-full border border-border px-4 py-2 text-sm text-muted-foreground hover:border-rose-300 hover:text-rose-600 disabled:opacity-50"
+                      >
+                        驳回
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                  {req.changes.map((c) => (
+                    <li key={c.field}>
+                      <span className="font-medium text-foreground">{c.label}</span>：{c.from || "（空）"} → {c.to || "（空）"}
+                    </li>
+                  ))}
+                </ul>
+                {req.reason && <p className="mt-2 text-xs text-rose-600">审核意见：{req.reason}</p>}
+              </article>
             ))}
           </div>
         )}

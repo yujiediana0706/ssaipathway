@@ -14,6 +14,7 @@ export type ApplicationStatus =
   | "draft"
   | "submitted"
   | "under_review"
+  | "needs_info"
   | "approved"
   | "rejected"
   | "withdrawn";
@@ -28,6 +29,7 @@ export const APP_STATUS_LABEL: Record<ApplicationStatus, string> = {
   draft: "草稿",
   submitted: "待审核",
   under_review: "审核中",
+  needs_info: "待补充材料",
   approved: "已通过",
   rejected: "已驳回",
   withdrawn: "已撤回",
@@ -72,8 +74,10 @@ export function toErrorResponse(err: unknown): { body: Record<string, unknown>; 
 // ─── 状态转移表 ────────────────────────────────────────────────
 const APPLICATION_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
   draft: ["submitted"],
-  submitted: ["under_review", "withdrawn", "approved", "rejected"],
-  under_review: ["approved", "rejected", "submitted", "withdrawn"],
+  // 审核中/待审核都允许管理员退回补充材料；申请人修改材料后可重新回到 submitted
+  submitted: ["under_review", "withdrawn", "approved", "rejected", "needs_info"],
+  under_review: ["approved", "rejected", "submitted", "withdrawn", "needs_info"],
+  needs_info: ["submitted", "withdrawn"],
   approved: [],
   rejected: ["submitted"],
   withdrawn: ["submitted"],
@@ -131,7 +135,13 @@ export interface AuditActor {
 export interface AuditInput {
   actor: AuditActor;
   action: string;
-  entity: "role_application" | "user_role" | "admin_grant" | "admin_bootstrap" | "security";
+  entity:
+    | "role_application"
+    | "user_role"
+    | "admin_grant"
+    | "admin_bootstrap"
+    | "security"
+    | "coach_profile";
   entityId?: string;
   targetUserId?: string;
   targetEmail?: string;
@@ -175,4 +185,14 @@ export async function listAuditLogs(limit = 200): Promise<Record<string, unknown
   if (!db) return [];
   const snap = await db.collection(AUDIT_COLLECTION).orderBy("at", "desc").limit(limit).get();
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+/** 某个业务实体的审计流水（审批详情页的时间线） */
+export async function listAuditForEntity(entityId: string, limit = 100): Promise<Record<string, unknown>[]> {
+  const db = getAdminDb();
+  if (!db || !entityId) return [];
+  const snap = await db.collection(AUDIT_COLLECTION).where("entity_id", "==", entityId).limit(limit).get();
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>)
+    .sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")));
 }

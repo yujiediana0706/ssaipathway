@@ -80,6 +80,9 @@ export interface MarketplaceCoach {
   tier: CoachTier;
   /** mentor 专属：材料审核通过后进入 pending，面试通过后才 verified */
   interview_status: InterviewStatus;
+  /** 教练自助提交的资料变更（材料/身份类型）复核状态 */
+  change_review_status?: 'pending' | 'approved' | 'rejected' | null;
+  change_review_reason?: string | null;
 }
 
 export interface CoachSlot {
@@ -222,6 +225,10 @@ function parseCoach(id: string, row: Record<string, unknown>): MarketplaceCoach 
     interview_status: (['pending', 'passed', 'failed'] as string[]).includes(row.interview_status as string)
       ? (row.interview_status as InterviewStatus)
       : 'none',
+    change_review_status: (['pending', 'approved', 'rejected'] as string[]).includes(row.change_review_status as string)
+      ? (row.change_review_status as 'pending' | 'approved' | 'rejected')
+      : null,
+    change_review_reason: (row.change_review_reason as string) ?? null,
   };
 }
 

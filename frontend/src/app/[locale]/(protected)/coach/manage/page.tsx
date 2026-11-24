@@ -71,7 +71,7 @@ export default function CoachManagePage() {
             {coach.verified && <VerifiedBadge size={18} />}
           </div>
           <div className="flex gap-2">
-            <Link href="/become-coach" className="rounded-full border border-border bg-white px-4 py-1.5 text-xs text-muted-foreground hover:border-brand">
+            <Link href="/coach/profile" className="rounded-full border border-border bg-white px-4 py-1.5 text-xs text-muted-foreground hover:border-brand">
               {t("header.editProfile")}
             </Link>
             <Link href={`/coaches/${coach.id}`} className="rounded-full border border-border bg-white px-4 py-1.5 text-xs text-muted-foreground hover:border-brand">
