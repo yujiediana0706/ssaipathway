@@ -157,6 +157,54 @@ export default function CoachPage() {
 
 function CoachPageInner() {
   const t = useTranslations("coachChat");
+  // 工作台前置条件：完成转型探索（问卷档案或诊断报告）后才开放，避免新用户直接落入空工作台
+  const [access, setAccess] = useState<"checking" | "ready" | "blocked">("checking");
+
+  useEffect(() => {
+    let active = true;
+    // 本地已留下探索痕迹（诊断报告或问卷档案）→ 直接放行
+    try {
+      const rawUser = localStorage.getItem("pathway:user");
+      const hasLocalProfile = rawUser
+        ? (() => {
+            try {
+              return !!JSON.parse(rawUser)?.currentRole;
+            } catch {
+              return false;
+            }
+          })()
+        : false;
+      if (
+        localStorage.getItem("pathway:full-report") ||
+        localStorage.getItem("pathway:report") ||
+        hasLocalProfile
+      ) {
+        setAccess("ready");
+        return;
+      }
+    } catch {
+      /* localStorage 不可用时继续走服务端判断 */
+    }
+    (async () => {
+      try {
+        const res = await fetch("/api/coach/context", { headers: await authHeaders() });
+        if (!active) return;
+        if (res.ok) {
+          const ctx = await res.json();
+          const hasServerProfile = !!ctx.profile?.current_role;
+          setAccess(ctx.report || hasServerProfile ? "ready" : "blocked");
+        } else {
+          // 服务异常时不锁死工作台
+          setAccess("ready");
+        }
+      } catch {
+        if (active) setAccess("ready");
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="min-h-screen bg-muted lg:flex lg:h-full lg:min-h-0 lg:flex-col">
@@ -170,17 +218,38 @@ function CoachPageInner() {
           </p>
         </header>
 
-        <AICoachTab />
-
-        {/* 想找真人教练？跳转到教练平台 */}
-        <div className="mt-8 rounded-2xl border border-brand-light bg-brand-light/40 p-5 text-center lg:mt-4 lg:shrink-0">
-          <p className="text-sm text-brand">
-            {t("header.findHumanCoach", { default: "想找真人教练？" })}
-            <Link href="/coaches" className="ml-1 font-semibold underline underline-offset-2">
-              {t("header.coachPlatformLink", { default: "前往教练平台 →" })}
+        {access === "checking" ? (
+          <div className="card min-h-[320px] animate-pulse" />
+        ) : access === "blocked" ? (
+          <div className="card flex flex-col items-center justify-center px-6 py-16 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-light text-2xl">
+              🧭
+            </span>
+            <h2 className="mt-4 text-lg font-semibold text-brand">{t("gate.title")}</h2>
+            <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">{t("gate.desc")}</p>
+            <Link
+              href="/onboarding"
+              className="mt-6 rounded-full bg-brand px-7 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover"
+            >
+              {t("gate.cta")}
             </Link>
-          </p>
-        </div>
+            <p className="mt-4 text-[11px] text-muted-foreground">{t("gate.hint")}</p>
+          </div>
+        ) : (
+          <>
+            <AICoachTab />
+
+            {/* 想找真人教练？跳转到教练平台 */}
+            <div className="mt-8 rounded-2xl border border-brand-light bg-brand-light/40 p-5 text-center lg:mt-4 lg:shrink-0">
+              <p className="text-sm text-brand">
+                {t("header.findHumanCoach", { default: "想找真人教练？" })}
+                <Link href="/coaches" className="ml-1 font-semibold underline underline-offset-2">
+                  {t("header.coachPlatformLink", { default: "前往教练平台 →" })}
+                </Link>
+              </p>
+            </div>
+          </>
+        )}
       </main>
     </div>
   );

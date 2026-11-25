@@ -37,7 +37,10 @@
     "privacy": "《隐私政策》"
   },
   "consent": {
-    "crossBorder": "我同意将我的个人信息（含简历、诊断回答与对话记录）传输至中国香港及境外服务器，由 Google（Firebase/Gemini）、智谱 AI、Resend 处理；可随时在隐私设置或通过邮件联系撤回。",
+    "crossBorderShort": "我已阅读并同意个人信息出境处理说明。Pathway 承诺依法保护你的隐私与数据安全。",
+    "showDetail": "查看完整告知",
+    "hideDetail": "收起完整告知",
+    "crossBorderDetail": "为向你提供职业探索、AI 诊断与教练匹配服务，我们需要将以下信息传输至中国香港及境外服务器处理：\n· 账号信息：姓名、邮箱；\n· 个人档案：当前岗位、目标方向、技能、兴趣、诊断问卷回答；\n· 简历与上传材料、诊断报告与对话记录。\n\n接收方与用途：\n· Google（Firebase）：账号认证、数据库与文件存储；\n· Google（Gemini）与智谱 AI：生成诊断报告与教练回复（智谱 AI 仅在 Gemini 不可用时启用）；\n· Resend：发送注册验证、预约与通知邮件。\n\n我们不会将你的个人信息用于训练第三方公开模型。你可以随时在隐私设置中，或通过 support@yourpathwayai.com 撤回同意；撤回后我们将停止相关处理，但不影响撤回前已完成的处理。完整说明见《隐私政策》第 5 节。",
     "age": "我已年满 18 周岁。",
     "inviteLabel": "内测邀请码",
     "invitePlaceholder": "请输入邀请码"

@@ -445,10 +445,9 @@ function DirectoryInner() {
           </div>
         )}
 
-        <section className="mx-auto mt-10 max-w-3xl rounded-2xl border border-amber-200 bg-amber-50/70 p-5 text-xs leading-6 text-amber-900">
-          <h2 className="text-sm font-semibold">{t("disclaimer.title")}</h2>
-          <p className="mt-1.5">{t("disclaimer.body")}</p>
-        </section>
+        <p className="mx-auto mt-8 max-w-3xl text-center text-[11px] leading-5 text-muted-foreground">
+          {t("disclaimer.body")}
+        </p>
       </main>
     </div>
     </AppShell>

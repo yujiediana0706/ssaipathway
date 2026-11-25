@@ -37,7 +37,10 @@
     "privacy": "Privacy Policy"
   },
   "consent": {
-    "crossBorder": "I consent to transferring my personal information (including resume, assessment answers and chat history) to servers in Hong Kong and outside mainland China, processed by Google (Firebase/Gemini), Zhipu AI and Resend. I may withdraw this consent at any time in privacy settings or by email.",
+    "crossBorderShort": "I have read and agree to the cross-border data transfer notice. Pathway is committed to protecting your privacy and data security.",
+    "showDetail": "View full notice",
+    "hideDetail": "Hide full notice",
+    "crossBorderDetail": "To provide career exploration, AI assessment and coach matching, we transfer the following information to servers in Hong Kong and outside mainland China:\n· Account information: name, email address;\n· Profile: current role, target direction, skills, interests, assessment answers;\n· Resumes and uploaded materials, assessment reports and chat history.\n\nRecipients and purposes:\n· Google (Firebase): authentication, database and file storage;\n· Google (Gemini) and Zhipu AI: generating assessment reports and coach replies (Zhipu AI is used only when Gemini is unavailable);\n· Resend: sending verification, booking and notification emails.\n\nWe do not use your personal information to train public third-party models. You may withdraw consent at any time in privacy settings or by emailing support@yourpathwayai.com; withdrawal stops further processing but does not affect processing already completed. See Section 5 of the Privacy Policy for the full notice.",
     "age": "I am at least 18 years old.",
     "inviteLabel": "Beta invite code",
     "invitePlaceholder": "Enter your invite code"

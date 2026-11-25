@@ -7,6 +7,12 @@
     "findHumanCoach": "Looking for a human coach?",
     "coachPlatformLink": "Browse the coach platform →"
   },
+  "gate": {
+    "title": "Complete a 3-minute exploration first",
+    "desc": "The exploration helps you map out where you are, where you want to go and what paths are realistic. Once done, your workspace will be filled with action items, skills to build and progress tracking.",
+    "cta": "Start exploring →",
+    "hint": "Already completed it? Refresh this page to restore your workspace."
+  },
   "welcome": {
     "withReport": "Hi {name}! I am Xiaobei 🤖\n\nI have reviewed your diagnostic report — your primary direction is {target}. The action items and skills from the report are synced to the progress panel on the right, so you can track progress as we chat.\n\nWhere would you like to start? For example, how to execute the first action item, or how to build a specific skill?",
     "withProfile": "Hi {name}! I am Xiaobei 🤖\n\nI have reviewed your profile — you are currently a {role}{direction}. What would you like to talk about?",

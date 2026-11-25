@@ -31,6 +31,7 @@ function LoginInner() {
   const [showPw, setShowPw] = useState(false);
   const [agree, setAgree] = useState(false); // 注册前必须勾选条款与隐私政策
   const [consentCrossBorder, setConsentCrossBorder] = useState(false); // 个人信息出境处理，独立勾选
+  const [consentOpen, setConsentOpen] = useState(false); // 展开完整出境告知
   const [ageConfirmed, setAgeConfirmed] = useState(false); // 年满 18 周岁声明
   const [inviteCode, setInviteCode] = useState(inviteParam);
   const [inviteRequired, setInviteRequired] = useState(false);
@@ -641,15 +642,32 @@ function LoginInner() {
                   </span>
                 </label>
 
-                <label className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/50 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={consentCrossBorder}
-                    onChange={(e) => setConsentCrossBorder(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-brand)]"
-                  />
-                  <span>{t("consent.crossBorder")}</span>
-                </label>
+                <div className="rounded-xl border border-border bg-muted/50 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+                  <label className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={consentCrossBorder}
+                      onChange={(e) => setConsentCrossBorder(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-brand)]"
+                    />
+                    <span>
+                      {t("consent.crossBorderShort")}{" "}
+                      <button
+                        type="button"
+                        onClick={() => setConsentOpen((v) => !v)}
+                        aria-expanded={consentOpen}
+                        className="text-brand underline underline-offset-2"
+                      >
+                        {consentOpen ? t("consent.hideDetail") : t("consent.showDetail")}
+                      </button>
+                    </span>
+                  </label>
+                  {consentOpen && (
+                    <div className="mt-2 max-h-44 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white/70 p-3 text-[11px] leading-5 text-muted-foreground">
+                      {t("consent.crossBorderDetail")}
+                    </div>
+                  )}
+                </div>
 
                 <label className="flex items-start gap-2.5 text-xs leading-5 text-muted-foreground">
                   <input
