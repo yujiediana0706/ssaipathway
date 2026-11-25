@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Link, useRouter } from "@/i18n/routing";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/lib/auth";
-import { authHeaders } from "@/lib/firebase";
+import { authHeaders, getFirebaseAuth } from "@/lib/firebase";
 import { getStoredUser, syncUserToSupabase } from "@/lib/userStore";
 import SiteFooter from "@/components/SiteFooter";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
@@ -238,7 +238,17 @@ function LoginInner() {
         } else {
           // 无需验证，直接跳转；顺带把游客阶段存在本地的档案补同步到云端
           const stored = getStoredUser();
-          if (stored) void syncUserToSupabase(stored);
+          const authUser = getFirebaseAuth()?.currentUser;
+          const ownedStored =
+            !!stored &&
+            (!stored.id || stored.id === authUser?.uid) &&
+            (!stored.email ||
+              !authUser?.email ||
+              stored.email.toLowerCase() === authUser.email.toLowerCase());
+          // 只同步匿名旅程数据或当前账号自己的数据，避免把上一位用户的档案写进新账号
+          if (ownedStored) {
+            void syncUserToSupabase(stored);
+          }
           setSignupInProgress(false);
           if (resolvedType) {
             setTimeout(() => router.replace(inviteLandingPath(resolvedType)), 300);
@@ -250,9 +260,20 @@ function LoginInner() {
         if (err) {
           setError(friendlyAuthError(err));
         } else {
-          // 登录成功 → 把游客阶段存在本地的档案补同步到云端
+          // 登录成功 → 只把匿名旅程数据（或当前账号自己的数据）补同步到云端
           const stored = getStoredUser();
-          if (stored) void syncUserToSupabase(stored);
+          const authUser = getFirebaseAuth()?.currentUser;
+          const currentUid = authUser?.uid || "";
+          const currentEmail = (authUser?.email || "").toLowerCase();
+          const ownedStored =
+            !!stored &&
+            (!stored.id || stored.id === currentUid) &&
+            (!stored.email ||
+              !currentEmail ||
+              stored.email.toLowerCase() === currentEmail);
+          if (ownedStored) {
+            void syncUserToSupabase(stored);
+          }
           // 手动跳转
           setTimeout(() => {
             if (next) {
@@ -266,11 +287,21 @@ function LoginInner() {
               router.replace(inviteLandingPath(pendingInvite));
               return;
             }
-            // 判断是否有完整数据 → coach 或 onboarding
+            // 判断是否有完整数据 → coach 或 onboarding（只认当前账号的数据）
             const storedRaw = localStorage.getItem("pathway:user");
             const storedHasData = storedRaw
               ? (() => {
-                  try { return !!JSON.parse(storedRaw)?.currentRole; } catch { return false; }
+                  try {
+                    const parsed = JSON.parse(storedRaw);
+                    const sameEmail =
+                      !parsed?.email ||
+                      !currentEmail ||
+                      String(parsed.email).toLowerCase() === currentEmail;
+                    const owned =
+                      sameEmail &&
+                      (!parsed?.id || !currentUid || parsed.id === currentUid);
+                    return owned && !!parsed?.currentRole;
+                  } catch { return false; }
                 })()
               : false;
             if (profile?.current_role || storedHasData) {

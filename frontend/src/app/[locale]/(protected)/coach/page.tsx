@@ -10,7 +10,8 @@ import { IconButton } from "@/components/ui/Button";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { getStoredUser, type StoredUser } from "@/lib/userStore";
 import { getStoredReport, type SavedReport } from "@/lib/reportStore";
-import { authHeaders } from "@/lib/firebase";
+import { authHeaders, getFirebaseAuth } from "@/lib/firebase";
+import { isLocalDataOwnedBy } from "@/lib/userScope";
 import { track } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -162,9 +163,15 @@ function CoachPageInner() {
 
   useEffect(() => {
     let active = true;
-    // 本地已留下探索痕迹（诊断报告或问卷档案）→ 直接放行
+    // 本地已留下探索痕迹（诊断报告或问卷档案）→ 直接放行；
+    // 本地数据必须属于当前账号，避免拿上一位用户的报告解锁工作台
+    const authUser = getFirebaseAuth()?.currentUser;
+    const ownedLocally = isLocalDataOwnedBy(
+      authUser?.uid || "",
+      authUser?.email || ""
+    );
     try {
-      const rawUser = localStorage.getItem("pathway:user");
+      const rawUser = ownedLocally ? localStorage.getItem("pathway:user") : null;
       const hasLocalProfile = rawUser
         ? (() => {
             try {
@@ -175,9 +182,10 @@ function CoachPageInner() {
           })()
         : false;
       if (
-        localStorage.getItem("pathway:full-report") ||
-        localStorage.getItem("pathway:report") ||
-        hasLocalProfile
+        ownedLocally &&
+        (localStorage.getItem("pathway:full-report") ||
+          localStorage.getItem("pathway:report") ||
+          hasLocalProfile)
       ) {
         setAccess("ready");
         return;
@@ -271,22 +279,32 @@ function AICoachTab() {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const u = getStoredUser();
+    // 只读取当前账号自己的本地缓存；账号切换后的旧数据一律忽略
+    const authUser = getFirebaseAuth()?.currentUser;
+    const owned = isLocalDataOwnedBy(authUser?.uid || "", authUser?.email || "");
+    const u = owned ? getStoredUser() : null;
     setUser(u);
+    const path = owned ? localStorage.getItem(PRIMARY_PATH_KEY) || "" : "";
 
-    // 读取完整报告
-    try {
-      const raw = localStorage.getItem(FULL_REPORT_KEY);
-      if (raw) setFullReport(JSON.parse(raw));
-    } catch { /* ignore */ }
+    if (!owned) {
+      setFullReport(null);
+      setPrimaryPath("");
+      setActionItems([]);
+      setSkillItems([]);
+    } else {
+      // 读取完整报告
+      try {
+        const raw = localStorage.getItem(FULL_REPORT_KEY);
+        if (raw) setFullReport(JSON.parse(raw));
+      } catch { /* ignore */ }
 
-    // 读取主推方向
-    const path = localStorage.getItem(PRIMARY_PATH_KEY) || "";
-    setPrimaryPath(path);
+      // 读取主推方向
+      setPrimaryPath(path);
 
-    // 读取行动项 + 技能
-    setActionItems(loadActionItems());
-    setSkillItems(loadSkillItems());
+      // 读取行动项 + 技能
+      setActionItems(loadActionItems());
+      setSkillItems(loadSkillItems());
+    }
 
     // 从服务端加载长期记忆：档案、最新报告、简历、历史对话
     (async () => {
@@ -302,7 +320,9 @@ function AICoachTab() {
         if (ctx.profile) {
           const p = ctx.profile;
           setUser((prev) => {
-            const base = prev ?? ({} as StoredUser);
+            // 本地基础数据若属于其他账号，直接丢弃，完全以服务端档案为准
+            const base =
+              prev && (!prev.id || prev.id === p.id) ? prev : ({} as StoredUser);
             const merged: StoredUser = {
               ...base,
               id: base.id || p.id,
@@ -765,13 +785,16 @@ function DashboardPanel({ primaryPath, fullReport }: { primaryPath?: string; ful
   const [newSkillPriority, setNewSkillPriority] = useState<"high" | "medium" | "low">("medium");
 
   useEffect(() => {
-    const u = getStoredUser();
+    // 只使用当前账号自己的本地数据，避免显示上一位用户的档案/报告/行动项
+    const authUser = getFirebaseAuth()?.currentUser;
+    const owned = isLocalDataOwnedBy(authUser?.uid || "", authUser?.email || "");
+    const u = owned ? getStoredUser() : null;
     setUser(u);
-    const r = getStoredReport();
+    const r = owned ? getStoredReport() : null;
     setReport(r);
 
-    const savedActions = loadActionItems();
-    const savedSkills = loadSkillItems();
+    const savedActions = owned ? loadActionItems() : [];
+    const savedSkills = owned ? loadSkillItems() : [];
 
     if (savedActions.length === 0 && savedSkills.length === 0 && r) {
       const seeded = seedFromReport(r);

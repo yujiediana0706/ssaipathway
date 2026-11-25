@@ -25,6 +25,7 @@ import {
   clearStoredUser,
   type StoredUser,
 } from "@/lib/userStore";
+import { reconcileUserScope } from "@/lib/userScope";
 
 export interface AuthProfile {
   id: string;
@@ -144,6 +145,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authAttempt, setAuthAttempt] = useState(0);
 
   const loadProfile = useCallback(async (authUser: User) => {
+    // 先做账号隔离：发现切换账号立即清掉上一位用户的本地档案/报告，
+    // 必须在任何本地读取（回填、合并）之前执行
+    reconcileUserScope(authUser.uid, authUser.email || "");
     try {
       const res = await fetch("/api/db/profile", {
         headers: await authHeaders(),
@@ -160,7 +164,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const raw = localStorage.getItem("pathway:user");
             if (raw) {
               const local = JSON.parse(raw) as any;
-              if (local?.currentRole || local?.current_role) {
+              // 本地数据若属于其他账号（id 或邮箱不一致），绝不能回填进当前账号
+              const sameEmail =
+                !local?.email ||
+                !authUser.email ||
+                String(local.email).toLowerCase() === authUser.email.toLowerCase();
+              const ownedLocally =
+                (!local?.id || local.id === authUser.uid) && sameEmail;
+              if (ownedLocally && (local?.currentRole || local?.current_role)) {
                 const backfill: Record<string, unknown> = {
                   name: local.name || authUser.displayName || local?.name,
                   email: authUser.email || "",
@@ -186,8 +197,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
 
+        // 只有属于当前账号（或无归属的匿名数据）的本地字段才允许合并进档案
+        let localSnapshot: Record<string, unknown> = {};
+        try {
+          const raw = localStorage.getItem("pathway:user");
+          const local = raw
+            ? (JSON.parse(raw) as { id?: string; email?: string } & Record<string, unknown>)
+            : null;
+          const sameEmail =
+            !local?.email ||
+            !authUser.email ||
+            String(local.email).toLowerCase() === authUser.email.toLowerCase();
+          if (local && sameEmail && (!local.id || local.id === authUser.uid)) {
+            localSnapshot = local;
+          }
+        } catch {
+          /* ignore */
+        }
         const finalProfile = needsBackfill
-          ? ({ ...p, ...(JSON.parse(localStorage.getItem("pathway:user") || "{}") as any) } as AuthProfile)
+          ? ({ ...p, ...localSnapshot } as AuthProfile)
           : p;
 
         setProfile(finalProfile);
@@ -258,6 +286,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           /* ignore */
         }
         setUser(firebaseUser);
+        // 登录态一确定就先清理其他账号的本地缓存，避免任何组件先读到旧数据
+        reconcileUserScope(firebaseUser.uid, firebaseUser.email || "");
         await loadProfile(firebaseUser);
       } else {
         setUser(null);

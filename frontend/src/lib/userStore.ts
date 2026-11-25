@@ -105,7 +105,15 @@ export function applyAuthSession(
   try {
     if (typeof window !== "undefined") {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) existing = JSON.parse(raw) as Partial<StoredUser>;
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<StoredUser>;
+        // 只合并同一账号的本地数据：id 或邮箱对不上，一律视为其他用户，直接丢弃
+        const sameEmail =
+          !parsed.email ||
+          !auth.email ||
+          parsed.email.toLowerCase() === auth.email.toLowerCase();
+        if ((!parsed.id || parsed.id === auth.id) && sameEmail) existing = parsed;
+      }
     }
   } catch {
     // ignore
