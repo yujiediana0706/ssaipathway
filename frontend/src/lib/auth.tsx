@@ -14,9 +14,7 @@ import {
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   updateProfile,
-  sendEmailVerification,
   sendPasswordResetEmail,
-  type ActionCodeSettings,
   type User,
 } from "firebase/auth";
 import { getFirebaseAuth, authHeaders } from "@/lib/firebase";
@@ -65,23 +63,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 /** SDK 首次回调最长等待时间；超时后展示可重试的提示，避免永久转圈 */
 const AUTH_INIT_TIMEOUT_MS = 10_000;
 
-/** Firebase 内置验证邮件的回跳地址，与 Resend 邮件共用自建验证页。 */
-function verificationSettings(): ActionCodeSettings {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  return {
-    url: `${origin}/zh/auth/verify-email`,
-    handleCodeInApp: true,
-  };
-}
-
 /** 调自建 API 发送验证邮件（用 Resend，送达率远高于 Firebase 内置） */
 async function sendVerificationEmailViaApi(email: string, displayName: string): Promise<boolean> {
   try {
     const headers = await authHeaders();
+    const locale =
+      typeof window !== "undefined" && window.location.pathname.startsWith("/en") ? "en" : "zh";
     const res = await fetch("/api/auth/send-verification", {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ email, displayName }),
+      body: JSON.stringify({ email, displayName, locale }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) {
@@ -95,20 +86,16 @@ async function sendVerificationEmailViaApi(email: string, displayName: string): 
   }
 }
 
-/** Resend 未配置或发信失败时，用 Firebase 内置邮件兜底。 */
+/**
+ * 只走自建 Resend 邮件，不再回落到 Firebase 内置邮件。
+ * Firebase 内置邮件的链接会先落到 firebaseapp.com 的英文验证页，体验不可控。
+ */
 async function sendVerificationEmailWithFallback(
-  user: User,
+  _user: User,
   email: string,
   displayName: string
 ): Promise<boolean> {
-  if (await sendVerificationEmailViaApi(email, displayName)) return true;
-  try {
-    await sendEmailVerification(user, verificationSettings());
-    return true;
-  } catch (err) {
-    console.warn("[auth] Firebase verification email fallback failed:", err);
-    return false;
-  }
+  return sendVerificationEmailViaApi(email, displayName);
 }
 
 /** Firebase Auth 错误码 → 中文友好提示 */

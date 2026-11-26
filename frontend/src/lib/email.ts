@@ -40,7 +40,7 @@ export async function sendVerificationEmail(
     const { data, error } = await resend.emails.send({
       from: `${FROM_NAME} <${FROM_EMAIL}>`,
       to: [to],
-      subject: "【Pathway】请验证你的邮箱",
+      subject: "【Pathway】请验证你的邮箱 / Please verify your email",
       html: `
         <div style="max-width: 480px; margin: 0 auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
           <div style="background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 32px 24px; text-align: center; border-radius: 12px 12px 0 0;">
@@ -52,13 +52,13 @@ export async function sendVerificationEmail(
               你好，<strong>${displayName}</strong>
             </p>
             <p style="color: #64748b; font-size: 14px; line-height: 1.6; margin: 0 0 24px;">
-              请点击下面的按钮验证你的邮箱，完成后即可开始使用 Pathway。
+              请点击下面的按钮验证你的邮箱。验证完成后会显示「邮箱已验证」，回到网站重新登录即可开始使用 Pathway。
             </p>
             <a href="${verifyUrl}" 
                style="display: block; background: #6366f1; color: white; text-align: center; 
                       padding: 14px 24px; border-radius: 10px; text-decoration: none; 
                       font-size: 15px; font-weight: 500; margin-bottom: 16px;">
-              验证我的邮箱
+              验证我的邮箱 Verify my email
             </a>
             <p style="color: #94a3b8; font-size: 12px; margin: 0 0 8px;">
               如果按钮无法点击，请复制以下链接到浏览器：
@@ -66,14 +66,28 @@ export async function sendVerificationEmail(
             <p style="color: #64748b; font-size: 12px; margin: 0; word-break: break-all; line-height: 1.5;">
               ${verifyUrl}
             </p>
+
             <hr style="border: none; border-top: 1px solid #f1f5f9; margin: 24px 0;" />
+
+            <p style="color: #334155; font-size: 14px; margin: 0 0 6px;">
+              Hi <strong>${displayName}</strong>,
+            </p>
+            <p style="color: #64748b; font-size: 13px; line-height: 1.6; margin: 0 0 10px;">
+              Please click the button above to verify your email. Once verified, you'll see a confirmation page — just come back to the site and sign in again.
+            </p>
+            <p style="color: #94a3b8; font-size: 12px; margin: 0 0 6px;">
+              If the button doesn't work, copy this link into your browser:
+            </p>
+            <p style="color: #64748b; font-size: 12px; margin: 0 0 16px; word-break: break-all; line-height: 1.5;">
+              ${verifyUrl}
+            </p>
             <p style="color: #94a3b8; font-size: 12px; margin: 0;">
-              如果你没有注册 Pathway，请忽略此邮件。
+              如果你没有注册 Pathway，请忽略此邮件。 / If you didn't sign up for Pathway, you can ignore this email.
             </p>
           </div>
         </div>
       `,
-      text: `你好 ${displayName}，\n\n请点击此链接验证你的邮箱：${verifyUrl}\n\n如果你没有注册 Pathway，请忽略此邮件。`,
+      text: `你好 ${displayName}，\n\n请点击此链接验证你的邮箱：${verifyUrl}\n验证完成后，回到网站重新登录即可。如果按钮打不开，请复制上面的链接到浏览器。\n\nHi ${displayName},\n\nPlease verify your email with this link: ${verifyUrl}\nAfter verifying, come back to the site and sign in again.\n\n如果你没有注册 Pathway，请忽略此邮件。 / If you didn't sign up for Pathway, you can ignore this email.`,
     });
 
     if (error) {

@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAuthedUser } from "@/lib/firebaseAdmin";
 import { sendVerificationEmail } from "@/lib/email";
+import { buildVerificationUrl } from "@/lib/verificationLink";
 
 export const runtime = "nodejs";
 
@@ -20,9 +21,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "未登录" }, { status: 401 });
   }
 
-  const { email, displayName } = (await request.json().catch(() => ({}))) as {
+  const { email, displayName, locale } = (await request.json().catch(() => ({}))) as {
     email?: string;
     displayName?: string;
+    locale?: string;
   };
 
   if (!email) {
@@ -46,14 +48,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    // 用 Admin SDK 生成验证链接，指向自建验证页面（applyActionCode 处理）
-    // yourpathwayai.com 已添加到 Firebase 授权域，handleCodeInApp:true 让 oobCode 直接传给自建页面
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const verifyUrl = await adminAuth.generateEmailVerificationLink(
-      email,
-      { url: `${appUrl}/zh/auth/verify-email`, handleCodeInApp: true }
-    );
-    // 注意：verifyUrl 内含 oobCode，禁止写入日志
+    // 邮件里的链接必须指向我们自己的域名，否则用户会先落到 firebaseapp.com 的默认英文验证页。
+    const verifyUrl = await buildVerificationUrl(email, locale);
+
     const result = await sendVerificationEmail({
       to: email,
       displayName: displayName || authed.name || email.split("@")[0],
