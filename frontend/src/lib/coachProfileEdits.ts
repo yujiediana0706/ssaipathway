@@ -70,6 +70,7 @@ export const INSTANT_FIELD_LABELS: Record<string, string> = {
   price_single: "单次价格",
   price_package_5: "5 次套餐价",
   session_duration_min: "单次时长",
+  buffer_min: "预约缓冲",
   meeting_link: "会议链接",
 };
 
@@ -130,6 +131,7 @@ function diffInstant(
     price_single: number | null;
     price_package_5: number | null;
     session_duration_min: number;
+    buffer_min: number;
     meeting_link: string | null;
   },
 ): ChangedField[] {
@@ -205,6 +207,9 @@ export async function applyInstantProfileUpdate(
     session_duration_min: body.session_duration_min === undefined
       ? coach.session_duration_min
       : Number(body.session_duration_min) === 30 ? 30 : 60,
+    buffer_min: body.buffer_min === undefined
+      ? mp.normalizeBuffer(coach.buffer_min)
+      : mp.normalizeBuffer(body.buffer_min),
     meeting_link: body.meeting_link === undefined ? coach.meeting_link : String(body.meeting_link ?? "").trim() || null,
   };
 

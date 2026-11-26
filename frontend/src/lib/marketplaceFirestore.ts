@@ -60,6 +60,8 @@ export interface MarketplaceCoach {
   price_package_5: number | null;
   /** 单次辅导时长（30 或 60 分钟），price_single 对应这个时长 */
   session_duration_min: number;
+  /** 两节课之间的缓冲时间（分钟），生成/添加档期时会避让已预约时段 */
+  buffer_min: number;
   meeting_link: string | null;
   education_docs: CoachDoc[];
   work_docs: CoachDoc[];
@@ -167,6 +169,12 @@ function db() {
 
 function now() { return new Date().toISOString(); }
 
+/** 预约缓冲只接受 0 / 5 / 10 / 15 分钟 */
+export function normalizeBuffer(v: unknown): number {
+  const n = Number(v);
+  return [5, 10, 15].includes(n) ? n : 0;
+}
+
 function buildCoachSearchText(c: {
   display_name: string;
   headline?: string | null;
@@ -208,6 +216,7 @@ function parseCoach(id: string, row: Record<string, unknown>): MarketplaceCoach 
     price_single: row.price_single != null ? Number(row.price_single) : null,
     price_package_5: row.price_package_5 != null ? Number(row.price_package_5) : null,
     session_duration_min: Number(row.session_duration_min) === 30 ? 30 : 60,
+    buffer_min: normalizeBuffer(row.buffer_min),
     meeting_link: (row.meeting_link as string) ?? null,
     education_docs: (row.education_docs as CoachDoc[]) ?? [],
     work_docs: (row.work_docs as CoachDoc[]) ?? [],
@@ -343,6 +352,8 @@ export interface CoachProfileInput {
   price_package_5?: number | null;
   /** 30 或 60；price_single 与 price_package_5 均按该时长计 */
   session_duration_min?: number;
+  /** 预约缓冲（0/5/10/15 分钟） */
+  buffer_min?: number;
   meeting_link?: string | null;
   education_docs?: CoachDoc[];
   work_docs?: CoachDoc[];
@@ -369,6 +380,7 @@ export async function upsertCoachProfile(userId: string, input: CoachProfileInpu
     price_single: input.price_single ?? null,
     price_package_5: input.price_package_5 ?? null,
     session_duration_min: input.session_duration_min === 30 ? 30 : 60,
+    buffer_min: normalizeBuffer(input.buffer_min ?? existing?.buffer_min),
     meeting_link: input.meeting_link ?? null,
     education_docs: input.education_docs ?? [],
     work_docs: input.work_docs ?? [],
@@ -428,10 +440,27 @@ export async function addSlots(
   coachId: string,
   startAts: string[],
   durationMin = 60,
-): Promise<{ added: number; duplicates: number }> {
+  bufferMin = 0,
+): Promise<{ added: number; duplicates: number; conflicts: number }> {
   const duration = durationMin === 30 ? 30 : 60;
-  let added = 0, duplicates = 0;
+  const buffer = normalizeBuffer(bufferMin);
+  let added = 0, duplicates = 0, conflicts = 0;
+  // 有缓冲时，新档期需避让已预约时段（含缓冲）
+  let bookedTimes: number[] = [];
+  if (buffer > 0) {
+    const booked = await db().collection('coach_slots')
+      .where('coach_id', '==', coachId).where('status', '==', 'booked').get();
+    bookedTimes = booked.docs
+      .map((d) => new Date(String(d.data().start_at)).getTime())
+      .filter((t) => Number.isFinite(t));
+  }
   for (const start_at of startAts) {
+    const t = new Date(start_at).getTime();
+    if (!Number.isFinite(t)) continue;
+    if (bookedTimes.some((b) => Math.abs(b - t) < (duration + buffer) * 60000)) {
+      conflicts += 1;
+      continue;
+    }
     // Firestore 唯一约束需手动检查
     const exist = await db().collection('coach_slots')
       .where('coach_id', '==', coachId).where('start_at', '==', start_at).limit(1).get();
@@ -439,7 +468,18 @@ export async function addSlots(
     await db().collection('coach_slots').add({ coach_id: coachId, start_at, duration_min: duration, status: 'available', created_at: now() });
     added += 1;
   }
-  return { added, duplicates };
+  return { added, duplicates, conflicts };
+}
+
+/** 临时关闭某天：删除该天所有「可预约」档期，已预约的保留 */
+export async function closeSlotsForDay(coachId: string, dayIso: string): Promise<number> {
+  const day = String(dayIso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return 0;
+  const snap = await db().collection('coach_slots')
+    .where('coach_id', '==', coachId).where('status', '==', 'available').get();
+  const targets = snap.docs.filter((d) => String(d.data().start_at).slice(0, 10) === day);
+  await Promise.all(targets.map((d) => d.ref.delete()));
+  return targets.length;
 }
 
 export async function deleteSlot(coachId: string, slotId: string): Promise<void> {

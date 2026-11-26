@@ -45,8 +45,17 @@ export async function POST(request: Request) {
       case "add": {
         const startAts: string[] = Array.isArray(body.startAts) ? body.startAts : [];
         if (!startAts.length) return NextResponse.json({ error: "未提供时间" }, { status: 400 });
-        const result = await mp.addSlots(coach.id, startAts, coach.session_duration_min);
+        // 按教练设置的缓冲避让已预约时段
+        const result = await mp.addSlots(coach.id, startAts, coach.session_duration_min, coach.buffer_min);
         return NextResponse.json(result);
+      }
+      case "close_day": {
+        const day = String(body.day || "");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+          return NextResponse.json({ error: "日期格式需为 YYYY-MM-DD" }, { status: 400 });
+        }
+        const removed = await mp.closeSlotsForDay(coach.id, day);
+        return NextResponse.json({ ok: true, removed });
       }
       case "remove": {
         if (!body.slotId) return NextResponse.json({ error: "缺少 slotId" }, { status: 400 });

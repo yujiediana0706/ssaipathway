@@ -22,6 +22,7 @@ interface Coach {
   price_single: number | null;
   price_package_5: number | null;
   session_duration_min: number;
+  buffer_min: number;
   meeting_link: string | null;
   tier: Tier;
   verified: boolean;
@@ -180,11 +181,12 @@ export default function CoachProfilePage() {
   const [bio, setBio] = useState("");
   const [companies, setCompanies] = useState("");
   const [schools, setSchools] = useState("");
-  const [tags, setTags] = useState("");
-  const [focusAreas, setFocusAreas] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+  const [focusAreas, setFocusAreas] = useState<string[]>([]);
   const [priceSingle, setPriceSingle] = useState("");
   const [pricePackage, setPricePackage] = useState("");
   const [duration, setDuration] = useState(60);
+  const [bufferMin, setBufferMin] = useState(0);
   const [meetingLink, setMeetingLink] = useState("");
 
   // 需复核字段
@@ -213,11 +215,12 @@ export default function CoachProfilePage() {
       setBio(c.bio ?? "");
       setCompanies((c.companies ?? []).join("，"));
       setSchools((c.schools ?? []).join("，"));
-      setTags((c.topic_tags ?? []).join("，"));
-      setFocusAreas((c.focus_areas ?? []).join("，"));
+      setTags(c.topic_tags ?? []);
+      setFocusAreas(c.focus_areas ?? []);
       setPriceSingle(c.price_single != null ? String(c.price_single) : "");
       setPricePackage(c.price_package_5 != null ? String(c.price_package_5) : "");
       setDuration(c.session_duration_min === 30 ? 30 : 60);
+      setBufferMin(c.buffer_min ?? 0);
       setMeetingLink(c.meeting_link ?? "");
       setTier(c.tier);
       setEducationDocs(c.education_docs ?? []);
@@ -272,11 +275,12 @@ export default function CoachProfilePage() {
           bio,
           companies: split(companies),
           schools: split(schools),
-          topic_tags: split(tags),
-          focus_areas: split(focusAreas),
+          topic_tags: tags,
+          focus_areas: focusAreas,
           price_single: priceSingle === "" ? null : Number(priceSingle),
           price_package_5: pricePackage === "" ? null : Number(pricePackage),
           session_duration_min: duration,
+          buffer_min: bufferMin,
           meeting_link: meetingLink,
         }),
       });
@@ -410,10 +414,22 @@ export default function CoachProfilePage() {
               <input value={schools} onChange={(e) => setSchools(e.target.value)} placeholder={t("profileEditor.listPlaceholder")} className="input-primary" />
             </Field>
             <Field label={t("profileEditor.tags")} full>
-              <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder={t("profileEditor.listPlaceholder")} className="input-primary" />
+              <TagEditor
+                items={tags}
+                onChange={setTags}
+                placeholder={t("profileEditor.tagPlaceholder")}
+                emptyText={t("profileEditor.tagEmpty")}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">{t("profileEditor.tagsHint")}</p>
             </Field>
             <Field label={t("profileEditor.focusAreas")} full>
-              <input value={focusAreas} onChange={(e) => setFocusAreas(e.target.value)} placeholder={t("profileEditor.listPlaceholder")} className="input-primary" />
+              <TagEditor
+                items={focusAreas}
+                onChange={setFocusAreas}
+                placeholder={t("profileEditor.tagPlaceholder")}
+                emptyText={t("profileEditor.tagEmpty")}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">{t("profileEditor.focusHint")}</p>
             </Field>
             <Field label={t("profileEditor.priceSingle")}>
               <input value={priceSingle} onChange={(e) => setPriceSingle(e.target.value)} inputMode="numeric" className="input-primary" />
@@ -466,6 +482,9 @@ export default function CoachProfilePage() {
             {busy === "instant" ? t("profileEditor.saving") : t("profileEditor.saveInstant")}
           </button>
         </section>
+
+        {/* 可预约时间：即时生效 */}
+        <AvailabilitySection bufferMin={bufferMin} onBufferChange={setBufferMin} />
 
         {/* 需重新审核 */}
         <section className="rounded-2xl border border-amber-200 bg-white p-5">
@@ -543,5 +562,352 @@ function Field({ label, full, children }: { label: string; full?: boolean; child
       <span className="text-xs text-muted-foreground">{label}</span>
       <div className="mt-1">{children}</div>
     </label>
+  );
+}
+
+/** 话题标签编辑器：支持新增、删除、上下调整顺序 */
+function TagEditor({
+  items,
+  onChange,
+  placeholder,
+  emptyText,
+}: {
+  items: string[];
+  onChange: (next: string[]) => void;
+  placeholder: string;
+  emptyText: string;
+}) {
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const v = draft.trim();
+    if (!v) return;
+    if (!items.includes(v)) onChange([...items, v]);
+    setDraft("");
+  };
+  const remove = (i: number) => onChange(items.filter((_, idx) => idx !== i));
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= items.length) return;
+    const next = [...items];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  return (
+    <div className="rounded-xl border border-border bg-white p-2">
+      <div className="flex flex-wrap gap-1.5">
+        {items.length === 0 && (
+          <span className="px-1 py-1 text-[11px] text-muted-foreground">{emptyText}</span>
+        )}
+        {items.map((item, i) => (
+          <span
+            key={`${item}-${i}`}
+            className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs text-foreground"
+          >
+            <span>{item}</span>
+            <button
+              type="button"
+              onClick={() => move(i, -1)}
+              disabled={i === 0}
+              aria-label="上移"
+              className="text-muted-foreground hover:text-brand disabled:opacity-30"
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              onClick={() => move(i, 1)}
+              disabled={i === items.length - 1}
+              aria-label="下移"
+              className="text-muted-foreground hover:text-brand disabled:opacity-30"
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              onClick={() => remove(i)}
+              aria-label="删除"
+              className="text-muted-foreground hover:text-rose-500"
+            >
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
+      <div className="mt-2 flex gap-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+          placeholder={placeholder}
+          className="input-primary text-xs"
+        />
+        <button
+          type="button"
+          onClick={add}
+          className="shrink-0 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:border-brand hover:text-brand"
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface EditableSlot {
+  id: string;
+  start_at: string;
+  duration_min: number;
+  status: "available" | "booked" | "blocked";
+}
+
+/** 可预约时间：增删档期、缓冲设置、临时关闭某天（全部即时生效） */
+function AvailabilitySection({
+  bufferMin,
+  onBufferChange,
+}: {
+  bufferMin: number;
+  onBufferChange: (n: number) => void;
+}) {
+  const t = useTranslations("coachManage");
+  const [slots, setSlots] = useState<EditableSlot[]>([]);
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("19:00");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/coach/slots", {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ action: "mine" }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setSlots(
+        (data.slots ?? []).filter(
+          (s: EditableSlot) => new Date(s.start_at).getTime() > Date.now(),
+        ),
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const add = async () => {
+    if (!date) {
+      setErr(t("profileEditor.slotNeedDate"));
+      return;
+    }
+    setBusy("add");
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/coach/slots", {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ action: "add", startAts: [`${date}T${time}:00`] }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErr(data.error || t("profileEditor.slotAddFailed"));
+        return;
+      }
+      if (data.conflicts > 0) setErr(t("profileEditor.slotConflict"));
+      else if (data.duplicates > 0) setErr(t("profileEditor.slotDuplicate"));
+      else setMsg(t("profileEditor.slotAdded"));
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeSlot = async (slotId: string) => {
+    setBusy(slotId);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/coach/slots", {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ action: "remove", slotId }),
+      });
+      if (res.ok) await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const closeDay = async (day: string) => {
+    if (!window.confirm(t("profileEditor.closeDayConfirm", { date: day }))) return;
+    setBusy(`close-${day}`);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/coach/slots", {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ action: "close_day", day }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErr(data.error || t("profileEditor.closeDayFailed"));
+        return;
+      }
+      setMsg(t("profileEditor.closeDayDone", { count: data.removed ?? 0 }));
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveBuffer = async (n: number) => {
+    onBufferChange(n);
+    setBusy("buffer");
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/coach/profile/update", {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ mode: "instant", buffer_min: n }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErr(data.error || t("profileEditor.saveFailed"));
+        return;
+      }
+      setMsg(t("profileEditor.bufferSaved"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // 按日期分组
+  const groups = slots.reduce<Record<string, EditableSlot[]>>((acc, s) => {
+    const day = s.start_at.slice(0, 10);
+    (acc[day] ||= []).push(s);
+    return acc;
+  }, {});
+  const days = Object.keys(groups).sort();
+
+  return (
+    <section className="rounded-2xl border border-border bg-white p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-brand">{t("profileEditor.availabilityTitle")}</h2>
+        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] text-emerald-700">
+          {t("profileEditor.instantBadge")}
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">{t("profileEditor.availabilityHint")}</p>
+
+      {(msg || err) && (
+        <div className={`mt-3 rounded-xl border px-3 py-2 text-xs ${err ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
+          {err || msg}
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-end gap-2">
+        <label className="text-xs text-muted-foreground">
+          <span className="block">{t("profileEditor.slotDate")}</span>
+          <input
+            type="date"
+            value={date}
+            min={new Date().toISOString().slice(0, 10)}
+            onChange={(e) => setDate(e.target.value)}
+            className="input-primary mt-1 text-xs"
+          />
+        </label>
+        <label className="text-xs text-muted-foreground">
+          <span className="block">{t("profileEditor.slotTime")}</span>
+          <input
+            type="time"
+            value={time}
+            step={1800}
+            onChange={(e) => setTime(e.target.value)}
+            className="input-primary mt-1 text-xs"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => void add()}
+          disabled={busy === "add"}
+          className="rounded-full bg-brand px-4 py-2 text-xs font-medium text-white hover:bg-brand-hover disabled:opacity-50"
+        >
+          {busy === "add" ? t("profileEditor.saving") : t("profileEditor.slotAdd")}
+        </button>
+        <label className="ml-auto text-xs text-muted-foreground">
+          <span className="block">{t("profileEditor.buffer")}</span>
+          <select
+            value={bufferMin}
+            disabled={busy === "buffer"}
+            onChange={(e) => void saveBuffer(Number(e.target.value))}
+            className="input-primary mt-1 text-xs"
+          >
+            <option value={0}>{t("profileEditor.bufferNone")}</option>
+            <option value={5}>5 min</option>
+            <option value={10}>10 min</option>
+            <option value={15}>15 min</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="mt-4 space-y-3">
+        {days.length === 0 && (
+          <p className="text-xs text-muted-foreground">{t("profileEditor.slotEmpty")}</p>
+        )}
+        {days.map((day) => (
+          <div key={day} className="rounded-xl border border-border bg-muted/30 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-foreground">{day}</p>
+              <button
+                type="button"
+                onClick={() => void closeDay(day)}
+                disabled={busy === `close-${day}`}
+                className="text-[11px] text-muted-foreground hover:text-rose-500 disabled:opacity-50"
+              >
+                {t("profileEditor.closeDay")}
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {groups[day]
+                .sort((a, b) => a.start_at.localeCompare(b.start_at))
+                .map((s) => (
+                  <span
+                    key={s.id}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ${
+                      s.status === "available"
+                        ? "bg-white text-foreground"
+                        : "bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    {s.start_at.slice(11, 16)}
+                    {s.status === "available" ? (
+                      <button
+                        type="button"
+                        onClick={() => void removeSlot(s.id)}
+                        disabled={busy === s.id}
+                        className="text-muted-foreground hover:text-rose-500 disabled:opacity-50"
+                        aria-label="删除"
+                      >
+                        ×
+                      </button>
+                    ) : (
+                      <span className="text-[10px]">{t("profileEditor.slotBooked")}</span>
+                    )}
+                  </span>
+                ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

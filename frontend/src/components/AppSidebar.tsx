@@ -23,6 +23,7 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [canBootstrap, setCanBootstrap] = useState(false);
   const [isCoach, setIsCoach] = useState(false);
+  const [isPeer, setIsPeer] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -41,6 +42,7 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
           // 首个管理员白名单内且尚未 claim：也展示管理入口，点进去完成启用
           setCanBootstrap(!!data.bootstrapEligible);
           setIsCoach(!!data.isCoach);
+          setIsPeer(!!data.isPeer);
           return;
         }
       } catch {
@@ -66,6 +68,16 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
           label: t("nav.coachCenter"),
           icon: <Icon d="M4 17V9m5 8V5m5 12v-6m5 6V8" />,
         },
+        // peer / coach 都能自助维护主页资料与可预约时间
+        ...(isCoach || isPeer
+          ? [
+              {
+                href: "/coach/profile",
+                label: t("nav.myProfile"),
+                icon: <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0M16.5 6.5l3 3M19.5 6.5l-3 3" />,
+              },
+            ]
+          : []),
         {
           href: "/resume-optimize",
           label: "简历优化",
