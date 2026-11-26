@@ -604,8 +604,7 @@ export default function CoachProfilePage() {
           </button>
         </section>
 
-        {/* 可预约时间：即时生效 */}
-        <AvailabilitySection bufferMin={bufferMin} onBufferChange={setBufferMin} />
+        {/* 可预约时间已独立为「教练专区 → 可预约时间」入口，这里不再重复展示 */}
 
         {/* 需重新审核 */}
         <section className="rounded-2xl border border-amber-200 bg-white p-5">

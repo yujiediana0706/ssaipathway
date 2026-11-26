@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, Suspense } from "react";
 import { usePathname } from "@/i18n/routing";
 import NavBar from "./NavBar";
 import AppSidebar from "./AppSidebar";
@@ -55,7 +55,11 @@ export default function AppShell({
           fixedShell ? "lg:min-h-0 lg:overflow-hidden" : ""
         }`}
       >
-        {sidebar && user && <AppSidebar fixed={fixedShell} />}
+        {sidebar && user && (
+          <Suspense fallback={null}>
+            <AppSidebar fixed={fixedShell} />
+          </Suspense>
+        )}
         <main
           ref={mainRef}
           className={`min-w-0 flex-1 ${

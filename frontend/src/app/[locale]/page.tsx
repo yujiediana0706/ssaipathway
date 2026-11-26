@@ -60,13 +60,13 @@ export default function Home() {
             </div>
             <Link
               href="/login"
-              className="shrink-0 whitespace-nowrap text-[13.5px] font-medium text-foreground/75 transition-colors hover:text-brand"
+              className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-brand/60 px-3 text-[13px] font-medium text-brand transition-colors hover:bg-brand-light sm:px-4"
             >
               {t("nav.login")}
             </Link>
             <Link
               href="/become-coach"
-              className="btn-primary h-9 shrink-0 whitespace-nowrap px-4 text-[13px] sm:px-5"
+              className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-brand/60 px-3 text-[13px] font-medium text-brand transition-colors hover:bg-brand-light sm:px-4"
             >
               {t("nav.becomeCoach")}
             </Link>

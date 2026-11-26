@@ -29,5 +29,10 @@
     "hosted": "服务器位于中国香港",
     "beta": "内测版本",
     "backHome": "返回首页"
+  },
+  "notifications": {
+    "title": "系统消息",
+    "empty": "暂时没有新消息",
+    "markAll": "全部标为已读"
   }
 }

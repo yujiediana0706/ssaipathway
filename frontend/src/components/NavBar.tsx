@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useAuth } from "@/lib/auth";
 import LocaleSwitcher from "./LocaleSwitcher";
 import Logo from "./Logo";
+import NotificationBell from "./NotificationBell";
 
 export default function NavBar() {
   const pathname = usePathname();
@@ -54,6 +55,7 @@ export default function NavBar() {
 
           {user ? (
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+              <NotificationBell />
               <Link
                 href="/dashboard"
                 className="flex shrink-0 items-center gap-2 rounded-full px-1 py-1 text-sm font-medium text-brand hover:bg-brand-light"

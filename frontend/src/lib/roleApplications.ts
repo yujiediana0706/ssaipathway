@@ -23,6 +23,7 @@ import {
   type Role,
   type RoleStatus,
 } from "./roles";
+import { createNotification } from "./notifications";
 
 const APP_COLLECTION = "role_applications";
 const USER_COLLECTION = "users";
@@ -939,7 +940,23 @@ export async function returnForInfo(input: {
     reason,
   });
 
-  return (await getApplicationById(input.applicationId))!;
+  const updated = (await getApplicationById(input.applicationId))!;
+  if (updated) {
+    const roleName = updated.requested_role === "coach" ? "Coach" : "Peer";
+    await createNotification({
+      userId: updated.user_id,
+      type: "role_needs_info",
+      titleZh: `${roleName} 申请需要补充材料`,
+      titleEn: `${roleName} application needs more information`,
+      bodyZh: `管理员需要你补充材料：${reason}。修改后可直接重新提交。`,
+      bodyEn: `An admin needs more information: ${reason}. Update your application and resubmit directly.`,
+      link: "/become-coach",
+      actorEmail: input.actor.email,
+      meta: { application_id: input.applicationId },
+    }).catch((err) => console.error("[notify] needs_info failed:", err));
+  }
+
+  return updated;
 }
 
 export type DecisionAction = "approve" | "reject" | "suspend" | "restore";
@@ -1194,6 +1211,42 @@ export async function decideApplication(input: DecisionInput): Promise<RoleAppli
     reason,
     meta: { requested_role: targetRole },
   });
+
+  // 站内系统消息：审核结果 / 封禁恢复都通知本人
+  const roleName = updated.requested_role === "coach" ? "Coach" : "Peer";
+  if (input.action === "approve" || input.action === "reject") {
+    const approved = input.action === "approve";
+    await createNotification({
+      userId: updated.user_id,
+      type: approved ? "role_approved" : "role_rejected",
+      titleZh: approved ? `${roleName} 申请已通过` : `${roleName} 申请未通过`,
+      titleEn: approved ? `${roleName} application approved` : `${roleName} application rejected`,
+      bodyZh: approved
+        ? `恭喜，你的 ${roleName} 申请已通过审核，身份已生效。${reason ? `审核备注：${reason}` : ""}`
+        : `很遗憾，你的 ${roleName} 申请未通过。原因：${reason}。你可以根据原因修改后重新提交。`,
+      bodyEn: approved
+        ? `Congratulations — your ${roleName} application has been approved and your role is now active.${reason ? ` Note: ${reason}` : ""}`
+        : `Your ${roleName} application was not approved. Reason: ${reason}. You can update your materials and resubmit.`,
+      link: approved ? "/coach/workspace" : "/become-coach",
+      actorEmail: input.actor.email,
+      meta: { application_id: input.applicationId },
+    }).catch((err) => console.error("[notify] role decision failed:", err));
+  } else if (input.action === "suspend" || input.action === "restore") {
+    const suspended = input.action === "suspend";
+    await createNotification({
+      userId: updated.user_id,
+      type: suspended ? "role_suspended" : "role_restored",
+      titleZh: suspended ? "身份已被暂停" : "身份已恢复",
+      titleEn: suspended ? "Your role has been suspended" : "Your role has been restored",
+      bodyZh: suspended ? `你的身份已被暂停。原因：${reason}` : "你的身份已恢复，可以继续使用教练专区。",
+      bodyEn: suspended
+        ? `Your role has been suspended. Reason: ${reason}`
+        : "Your role has been restored. You can use the coach zone again.",
+      link: "/coach/workspace",
+      actorEmail: input.actor.email,
+      meta: { application_id: input.applicationId },
+    }).catch((err) => console.error("[notify] role status failed:", err));
+  }
 
   return updated;
 }

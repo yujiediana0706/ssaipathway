@@ -7,6 +7,7 @@
 import { getAdminDb } from "./firebaseAdmin";
 import * as mp from "./marketplaceFirestore";
 import { FORBIDDEN_FIELDS, detectForbiddenFields } from "./roleApplications";
+import { createNotification } from "./notifications";
 import {
   ERR,
   RoleError,
@@ -651,6 +652,23 @@ export async function decideCoachChangeRequest(input: {
     meta: { request_id: req.id, changes: req.changes },
   });
 
+  const approved = input.action === "approve";
+  await createNotification({
+    userId: req.user_id,
+    type: approved ? "coach_changes_approved" : "coach_changes_rejected",
+    titleZh: approved ? "资料变更已通过" : "资料变更被驳回",
+    titleEn: approved ? "Profile changes approved" : "Profile changes rejected",
+    bodyZh: approved
+      ? `你的资料变更已通过审核，公开主页已更新。${reason ? `审核备注：${reason}` : ""}`
+      : `你的资料变更未通过：${reason}。可以查看后修改并重新提交。`,
+    bodyEn: approved
+      ? `Your profile changes have been approved and your public profile is updated.${reason ? ` Note: ${reason}` : ""}`
+      : `Your profile changes were rejected: ${reason}. You can review, update and resubmit.`,
+    link: "/coach/profile",
+    actorEmail: input.actor.email,
+    meta: { request_id: req.id },
+  }).catch((err) => console.error("[notify] coach change failed:", err));
+
   return { ...req, status: input.action === "approve" ? "approved" : "rejected", reviewed_at: now, reviewed_by_email: input.actor.email, reason };
 }
 
@@ -760,6 +778,7 @@ export async function decideCoachEntry(input: {
   });
 
   const entryLabel = item.kind === "education" ? "学历" : "工作";
+  const entryLabelEn = item.kind === "education" ? "Education" : "Work";
   const summary = summarizeEntry(item.entry);
   await writeLog({
     userId: req.user_id,
@@ -786,6 +805,23 @@ export async function decideCoachEntry(input: {
     reason: input.action === "approve" ? "学历/工作经历条目通过" : reason,
     meta: { request_id: req.id, entry_id: item.id, kind: item.kind },
   });
+
+  const entryApproved = input.action === "approve";
+  await createNotification({
+    userId: req.user_id,
+    type: entryApproved ? "coach_entry_approved" : "coach_entry_rejected",
+    titleZh: entryApproved ? `${entryLabel}经历已通过` : `${entryLabel}经历被驳回`,
+    titleEn: entryApproved ? `${entryLabelEn} entry approved` : `${entryLabelEn} entry rejected`,
+    bodyZh: entryApproved
+      ? `${summary} 已通过审核，已展示在你的个人主页。`
+      : `${summary} 被驳回：${reason}。修改后可以重新提交。`,
+    bodyEn: entryApproved
+      ? `${summary} has been approved and is now shown on your public profile.`
+      : `${summary} was rejected: ${reason}. You can update it and resubmit.`,
+    link: "/coach/profile",
+    actorEmail: input.actor.email,
+    meta: { request_id: req.id, entry_id: item.id },
+  }).catch((err) => console.error("[notify] coach entry failed:", err));
 
   const latest = await ref.get();
   return { id: latest.id, ...latest.data()! } as CoachChangeRequest;

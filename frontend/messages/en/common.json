@@ -29,5 +29,10 @@
     "hosted": "Servers located in Hong Kong",
     "beta": "Beta version",
     "backHome": "Back to home"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "empty": "No notifications yet",
+    "markAll": "Mark all as read"
   }
 }
