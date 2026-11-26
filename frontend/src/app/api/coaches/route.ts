@@ -14,10 +14,12 @@ export async function GET(request: Request) {
   const maxPrice = maxPriceRaw ? Number(maxPriceRaw) : undefined;
   const tierParam = searchParams.get("tier");
   const tier = tierParam === "peer" || tierParam === "mentor" ? tierParam : undefined;
+  const location = searchParams.get("loc")?.trim() || undefined;
 
   const coaches = await mp.listCoaches({
     q, tag, verifiedOnly,
     maxPrice: maxPrice != null && Number.isFinite(maxPrice) ? maxPrice : undefined,
+    location,
     tier,
     limit: 20,
   });

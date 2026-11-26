@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/rateLimit";
 import { addMemory } from "@/lib/userMemory";
 import { assertActiveServiceRole } from "@/lib/roleApplications";
 import { toErrorResponse, RoleError } from "@/lib/roles";
+import { bookingRejectReasonLabel, isBookingRejectReasonKey } from "@/lib/bookingRejectReasons";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,9 +23,16 @@ export async function GET(request: Request) {
       const { body, status } = toErrorResponse(err);
       return NextResponse.json(body, { status });
     }
-    const bookings = await mp.listBookingsAsCoach(user.id);
-    const earnings = await mp.listEarningsAsCoach(user.id);
-    return NextResponse.json({ bookings, earnings });
+    const [bookings, concierge, earnings] = await Promise.all([
+      mp.listBookingsAsCoach(user.id),
+      mp.listConciergeBookingsAsCoach(user.id),
+      mp.listEarningsAsCoach(user.id),
+    ]);
+    // 学员通过「立即预约」提交的 Concierge 需求也要让教练看到并可接受/拒绝
+    const merged = [...bookings, ...concierge].sort((a, b) =>
+      String(b.created_at).localeCompare(String(a.created_at))
+    );
+    return NextResponse.json({ bookings: merged, earnings });
   }
   const [bookings, concierge] = await Promise.all([
     mp.listBookingsAsCoachee(user.id),
@@ -105,7 +113,30 @@ export async function POST(request: Request) {
       }
       case "coach-reject": {
         await assertActiveServiceRole(user.id);
-        await mp.coachRejectBooking(user.id, body.bookingId, body.reason);
+        // 教练不能自由输入理由，只能从预设列表中选择
+        if (!isBookingRejectReasonKey(body.reasonKey)) {
+          return NextResponse.json({ error: "请选择一个拒绝理由" }, { status: 400 });
+        }
+        await mp.coachRejectBooking(user.id, body.bookingId, bookingRejectReasonLabel(body.reasonKey) ?? undefined);
+        return NextResponse.json({ ok: true });
+      }
+      // ── 教练接受 / 拒绝 Concierge 预约 ──
+      case "concierge-accept": {
+        await assertActiveServiceRole(user.id);
+        await mp.coachDecideConciergeBooking(user.id, body.bookingId, "accept", null);
+        return NextResponse.json({ ok: true });
+      }
+      case "concierge-reject": {
+        await assertActiveServiceRole(user.id);
+        if (!isBookingRejectReasonKey(body.reasonKey)) {
+          return NextResponse.json({ error: "请选择一个拒绝理由" }, { status: 400 });
+        }
+        await mp.coachDecideConciergeBooking(
+          user.id,
+          body.bookingId,
+          "reject",
+          bookingRejectReasonLabel(body.reasonKey),
+        );
         return NextResponse.json({ ok: true });
       }
       default:

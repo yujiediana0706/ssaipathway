@@ -7,6 +7,8 @@ import { useAuth } from "@/lib/auth";
 import { authHeaders } from "@/lib/firebase";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { COMPANY_OPTIONS, SCHOOL_OPTIONS } from "@/lib/orgOptions";
+import { CITY_OPTIONS, COUNTRY_OPTIONS } from "@/lib/geoOptions";
+import { PRESET_AVATARS } from "@/lib/presetAvatars";
 import { track } from "@/lib/analyticsClient";
 import type { CoachDoc } from "@/lib/marketplaceFirestore";
 import { FOCUS_AREAS, focusAreaLabel } from "@/lib/coachFocusAreas";
@@ -40,6 +42,8 @@ interface ApplicationProfile {
   avatar_url?: string | null;
   headline?: string | null;
   bio?: string | null;
+  location_city?: string | null;
+  location_country?: string | null;
   companies?: string[];
   schools?: string[];
   topic_tags?: string[];
@@ -285,6 +289,8 @@ export default function BecomeCoachPage() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [headline, setHeadline] = useState("");
   const [bio, setBio] = useState("");
+  const [locationCountry, setLocationCountry] = useState("");
+  const [locationCity, setLocationCity] = useState("");
   const [companies, setCompanies] = useState<string[]>([]);
   const [schools, setSchools] = useState<string[]>([]);
   const [topicTags, setTopicTags] = useState<string[]>([]);
@@ -318,6 +324,8 @@ export default function BecomeCoachPage() {
       setAvatarUrl(p.avatar_url ?? null);
       setHeadline(p.headline ?? "");
       setBio(p.bio ?? "");
+      setLocationCountry(p.location_country ?? "");
+      setLocationCity(p.location_city ?? "");
       setCompanies(p.companies ?? []);
       setSchools(p.schools ?? []);
       setTopicTags(p.topic_tags ?? []);
@@ -336,6 +344,8 @@ export default function BecomeCoachPage() {
       setAvatarUrl(c.avatar_url ?? null);
       setHeadline(c.headline ?? "");
       setBio(c.bio ?? "");
+      setLocationCountry(c.location_country ?? "");
+      setLocationCity(c.location_city ?? "");
       setCompanies(c.companies ?? []);
       setSchools(c.schools ?? []);
       setTopicTags(c.topic_tags ?? []);
@@ -417,6 +427,8 @@ export default function BecomeCoachPage() {
             avatar_url: avatarUrl,
             headline: headline.trim(),
             bio: bio.trim(),
+            location_country: locationCountry,
+            location_city: locationCity,
             companies: companies.map((s) => s.trim()).filter(Boolean),
             schools: schools.map((s) => s.trim()).filter(Boolean),
             topic_tags: topicTags, focus_areas: focusAreas,
@@ -662,6 +674,22 @@ export default function BecomeCoachPage() {
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadAvatar(f); }} />
             </label>
           </div>
+          <p className="mt-3 text-xs text-muted-foreground">{t("avatar.presetHint")}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {PRESET_AVATARS.map((a) => {
+              const active = avatarUrl === a.src;
+              return (
+                <button key={a.id} type="button" title={a.label} aria-label={a.label} aria-pressed={active}
+                  onClick={() => setAvatarUrl(a.src)}
+                  className={`h-10 w-10 overflow-hidden rounded-full border-2 transition-all ${
+                    active ? "border-brand ring-2 ring-brand/20" : "border-transparent hover:border-brand-border"
+                  }`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={a.src} alt={a.label} className="h-full w-full object-cover" />
+                </button>
+              );
+            })}
+          </div>
         </section>
 
         {/* 基本信息 */}
@@ -677,6 +705,23 @@ export default function BecomeCoachPage() {
             <input value={headline} onChange={(e) => setHeadline(e.target.value)}
               className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand"
               placeholder={t("basic.headlinePlaceholder")} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">{t("basic.location")}</label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <select value={locationCountry} onChange={(e) => setLocationCountry(e.target.value)}
+                className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand">
+                <option value="">{t("basic.locationCountryPlaceholder")}</option>
+                {COUNTRY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <input list="become-coach-city-options" value={locationCity} onChange={(e) => setLocationCity(e.target.value)}
+                className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand"
+                placeholder={t("basic.locationCityPlaceholder")} />
+              <datalist id="become-coach-city-options">
+                {CITY_OPTIONS.map((c) => <option key={c} value={c} />)}
+              </datalist>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("basic.locationHint")}</p>
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t("basic.bio")}</label>

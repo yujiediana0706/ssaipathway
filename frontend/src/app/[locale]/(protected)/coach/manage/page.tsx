@@ -6,6 +6,7 @@ import { Link } from "@/i18n/routing";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { authHeaders } from "@/lib/firebase";
 import type { BookingWithRelations, MarketplaceCoach, CoachDoc, CoachSlot } from "@/lib/marketplaceFirestore";
+import { BOOKING_REJECT_REASONS } from "@/lib/bookingRejectReasons";
 
 type Tab = "bookings" | "slots" | "earnings" | "verify";
 
@@ -108,6 +109,9 @@ function BookingsTab() {
   const [items, setItems] = useState<BookingWithRelations[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // 拒绝必须从预设理由中选择，不允许自由输入
+  const [rejectTarget, setRejectTarget] = useState<{ id: string; kind: "coach" | "concierge" } | null>(null);
+  const [reasonKey, setReasonKey] = useState<string>("");
 
   const load = useCallback(async () => {
     const r = await fetch("/api/coach/bookings?scope=coach", { headers: await authHeaders() });
@@ -117,15 +121,26 @@ function BookingsTab() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const act = async (bookingId: string, action: string, reason?: string) => {
+  const act = async (bookingId: string, action: string, extra?: Record<string, unknown>) => {
     setBusyId(bookingId);
     const res = await fetch("/api/coach/bookings", {
       method: "POST", headers: await authHeaders(),
-      body: JSON.stringify({ action, bookingId, reason }),
+      body: JSON.stringify({ action, bookingId, ...extra }),
     });
     setBusyId(null);
     if (res.ok) load();
     else { const d = await res.json().catch(() => ({})); alert(d.error || t("bookings.actionFailed")); }
+  };
+
+  const submitReject = async () => {
+    if (!rejectTarget || !reasonKey) return;
+    await act(
+      rejectTarget.id,
+      rejectTarget.kind === "concierge" ? "concierge-reject" : "coach-reject",
+      { reasonKey },
+    );
+    setRejectTarget(null);
+    setReasonKey("");
   };
 
   if (loading) return <p className="py-12 text-center text-sm text-muted-foreground">{t("loading")}</p>;
@@ -133,31 +148,84 @@ function BookingsTab() {
 
   return (
     <div className="space-y-3">
-      {items.map((b) => (
-        <div key={b.id} className="rounded-2xl border border-border bg-white p-5">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <p className="text-sm font-semibold">{b.coachee_name ?? t("bookings.student")}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {b.slot ? fmt(b.slot.start_at, locale, t) : t("bookings.timeTbd")} · {b.order?.kind === "package_5" ? t("bookings.package", { amount: b.order.amount }) : t("bookings.single", { amount: b.order?.amount ?? 0 })}
-              </p>
+      {items.map((b) => {
+        const isConcierge = b.source === "concierge";
+        const pending = isConcierge ? b.status === "pending_wechat" : b.status === "held";
+        return (
+          <div key={b.id} className="rounded-2xl border border-border bg-white p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                  {b.coachee_name ?? t("bookings.student")}
+                  {isConcierge && (
+                    <span className="rounded-full bg-brand-light px-2 py-0.5 text-[10px] font-medium text-brand">预约需求</span>
+                  )}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {isConcierge
+                    ? `${b.expected_time || t("bookings.timeTbd")} · ${t("bookings.conciergeFree")}`
+                    : `${b.slot ? fmt(b.slot.start_at, locale, t) : t("bookings.timeTbd")} · ${b.order?.kind === "package_5" ? t("bookings.package", { amount: b.order.amount }) : t("bookings.single", { amount: b.order?.amount ?? 0 })}`}
+                </p>
+              </div>
+              <span className="rounded-full bg-muted px-3 py-1 text-[11px] text-muted-foreground">{t(`status.${b.status}`)}</span>
             </div>
-            <span className="rounded-full bg-muted px-3 py-1 text-[11px] text-muted-foreground">{t(`status.${b.status}`)}</span>
+
+            {isConcierge && (
+              <div className="mt-3 space-y-1.5 rounded-xl bg-muted/60 p-3 text-xs">
+                <p className="break-words"><span className="text-muted-foreground">{t("bookings.question")}</span><b className="text-foreground">{b.question || "—"}</b></p>
+                <p className="break-words"><span className="text-muted-foreground">{t("bookings.contact")}</span>{b.contact || "—"}</p>
+                {b.status === "rejected" && b.reject_reason && (
+                  <p className="break-words text-rose-600">{t("bookings.rejectedReason")}{b.reject_reason}</p>
+                )}
+              </div>
+            )}
+
+            {pending && (
+              <div className="mt-3 flex gap-2">
+                <button disabled={busyId === b.id}
+                  onClick={() => act(b.id, isConcierge ? "concierge-accept" : "coach-confirm")}
+                  className="rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white hover:bg-brand-hover disabled:opacity-50">
+                  {t("bookings.confirm")}
+                </button>
+                <button disabled={busyId === b.id}
+                  onClick={() => { setRejectTarget({ id: b.id, kind: isConcierge ? "concierge" : "coach" }); setReasonKey(""); }}
+                  className="rounded-full border border-border px-4 py-1.5 text-xs text-muted-foreground hover:border-red-300 hover:text-red-500 disabled:opacity-50">
+                  {t("bookings.reject")}
+                </button>
+              </div>
+            )}
           </div>
-          {b.status === "held" && (
-            <div className="mt-3 flex gap-2">
-              <button disabled={busyId === b.id} onClick={() => act(b.id, "coach-confirm")}
-                className="rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white hover:bg-brand-hover disabled:opacity-50">
-                {t("bookings.confirm")}
-              </button>
-              <button disabled={busyId === b.id} onClick={() => act(b.id, "coach-reject", t("bookings.rejectReason"))}
-                className="rounded-full border border-border px-4 py-1.5 text-xs text-muted-foreground hover:border-red-300 hover:text-red-500 disabled:opacity-50">
-                {t("bookings.reject")}
+        );
+      })}
+
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => { setRejectTarget(null); setReasonKey(""); }}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold">{t("bookings.rejectTitle")}</h3>
+            <p className="mt-1 text-xs text-muted-foreground">{t("bookings.rejectHint")}</p>
+            <div className="mt-3 space-y-2">
+              {BOOKING_REJECT_REASONS.map((r) => (
+                <label key={r.key} className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed transition-colors ${
+                  reasonKey === r.key ? "border-brand bg-brand-light/50" : "border-border hover:border-brand-border"
+                }`}>
+                  <input type="radio" name="reject-reason" value={r.key} checked={reasonKey === r.key}
+                    onChange={() => setReasonKey(r.key)} className="mt-0.5" />
+                  <span>{r.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => { setRejectTarget(null); setReasonKey(""); }}
+                className="rounded-full border border-border px-5 py-2 text-sm">{t("bookings.cancel")}</button>
+              <button disabled={!reasonKey || busyId === rejectTarget.id} onClick={() => void submitReject()}
+                className="rounded-full bg-brand px-5 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50">
+                {t("bookings.rejectConfirm")}
               </button>
             </div>
-          )}
+          </div>
         </div>
-      ))}
+      )}
     </div>
   );
 }

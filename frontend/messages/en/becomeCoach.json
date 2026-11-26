@@ -18,13 +18,18 @@
     "title": "Profile photo",
     "alt": "Avatar",
     "uploading": "Uploading…",
-    "upload": "Upload photo"
+    "upload": "Upload photo",
+    "presetHint": "Or pick a preset avatar:"
   },
   "basic": {
     "displayName": "Coach name",
     "displayNamePlaceholder": "e.g. Lin Xi",
     "headline": "One-line headline",
     "headlinePlaceholder": "e.g. Former ByteDance product director | Helping you transition into tech",
+    "location": "Current location",
+    "locationCountryPlaceholder": "Country / region",
+    "locationCityPlaceholder": "City (free input)",
+    "locationHint": "Shown in small text on your card and profile so students can find you by city.",
     "bio": "About you",
     "bioPlaceholder": "Your background, your coaching style, and what you can help students solve…",
     "companies": "Past companies (press Enter to add more)",

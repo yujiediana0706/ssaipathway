@@ -11,6 +11,7 @@ import { authHeaders } from "@/lib/firebase";
 import { track, getAnonId } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
 import type { MarketplaceCoach, CoachSlot, CoachReview } from "@/lib/marketplaceFirestore";
+import { formatLocation } from "@/lib/geoOptions";
 
 function fmtSlot(iso: string, locale: string) {
   const d = new Date(iso);
@@ -178,6 +179,11 @@ export default function CoachDetailPage({ params }: { params: Promise<{ id: stri
                     )}
                   </div>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{coach.headline}</p>
+                  {formatLocation(coach.location_city, coach.location_country) && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      📍 {formatLocation(coach.location_city, coach.location_country)}
+                    </p>
+                  )}
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     <span>
                       {coach.rating_avg != null ? (
@@ -407,6 +413,8 @@ export default function CoachDetailPage({ params }: { params: Promise<{ id: stri
                   value={formQuestion}
                   onChange={(e) => setFormQuestion(e.target.value)}
                   rows={3}
+                  required
+                  minLength={2}
                   placeholder="例如：我现在做运营，想转产品经理，但不知道从哪里开始..."
                   className="w-full rounded-xl border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-brand"
                 />

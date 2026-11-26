@@ -15,12 +15,17 @@
     "completed": "Session completed",
     "released": "Completed · Session finished",
     "refunded": "Cancelled",
-    "pending_wechat": "Submitted · Awaiting platform match"
+    "pending_wechat": "Submitted · Awaiting platform match",
+    "accepted": "Coach accepted · Will contact you soon",
+    "rejected": "Coach could not take this booking"
   },
   "card": {
     "coachFallback": "Coach",
     "conciergeTitle": "Platform match · pending",
     "conciergeNote": "The platform will contact you on WeChat within 1 business day. No fees are charged during the beta.",
+    "acceptedNote": "Your coach accepted the booking and will reach out to confirm the time.",
+    "rejectedNote": "The coach could not take this one right now: “{reason}”. You can pick another coach or try again later.",
+    "rejectedFallback": "the coach's schedule is full",
     "freeBeta": "Free during beta",
     "questionLabel": "Your question: ",
     "timeTbd": "Time to be determined",

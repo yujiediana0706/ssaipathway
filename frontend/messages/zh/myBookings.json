@@ -15,12 +15,17 @@
     "completed": "会话已完成",
     "released": "已完成 · 会话结束",
     "refunded": "已取消",
-    "pending_wechat": "已提交 · 待平台对接"
+    "pending_wechat": "已提交 · 待平台对接",
+    "accepted": "教练已接受 · 会尽快联系你",
+    "rejected": "教练暂时无法接约"
   },
   "card": {
     "coachFallback": "教练",
     "conciergeTitle": "平台匹配 · 待对接",
     "conciergeNote": "平台会在 1 个工作日内通过微信联系你，内测期间不收取任何费用。",
+    "acceptedNote": "教练已接受你的预约，会尽快通过你留下的联系方式和你确认具体时间。",
+    "rejectedNote": "这次教练暂时没能接上：「{reason}」。你可以换一位教练，或稍后再约。",
+    "rejectedFallback": "教练近期安排较满",
     "freeBeta": "内测免费",
     "questionLabel": "想聊的问题：",
     "timeTbd": "时间待定",

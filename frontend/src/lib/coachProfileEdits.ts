@@ -82,6 +82,8 @@ export const INSTANT_FIELD_LABELS: Record<string, string> = {
   avatar_url: "头像",
   headline: "一句话介绍",
   bio: "个人简介",
+  location_city: "现居城市",
+  location_country: "现居国家",
   topic_tags: "擅长标签",
   focus_areas: "可解决的问题",
   price_single: "单次价格",
@@ -141,6 +143,8 @@ function diffInstant(
     avatar_url: string | null;
     headline: string | null;
     bio: string | null;
+    location_city: string | null;
+    location_country: string | null;
     topic_tags: string[];
     focus_areas: string[];
     price_single: number | null;
@@ -224,6 +228,8 @@ export async function applyInstantProfileUpdate(
     avatar_url: (body.avatar_url === undefined ? coach.avatar_url : (body.avatar_url as string | null)) || null,
     headline: (body.headline === undefined ? coach.headline : String(body.headline ?? "").trim()) || null,
     bio: (body.bio === undefined ? coach.bio : String(body.bio ?? "").trim()) || null,
+    location_city: (body.location_city === undefined ? coach.location_city : String(body.location_city ?? "").trim()) || null,
+    location_country: (body.location_country === undefined ? coach.location_country : String(body.location_country ?? "").trim()) || null,
     topic_tags: body.topic_tags === undefined ? coach.topic_tags : strArr(body.topic_tags),
     focus_areas: body.focus_areas === undefined ? coach.focus_areas : strArr(body.focus_areas),
     price_single: body.price_single === undefined ? coach.price_single : price(body.price_single),

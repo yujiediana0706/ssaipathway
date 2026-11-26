@@ -35,6 +35,14 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
+    // 学校 / 公司 / 学历 / 工作经历必须走审核，禁止通过资料保存接口即时写入
+    if (["schools", "companies", "education_entries", "work_entries"].some((k) => body[k] !== undefined)) {
+      return NextResponse.json(
+        { error: "学校、公司与学历/工作经历需要提交后台审核，不能直接保存", code: "E_REVIEW_REQUIRED" },
+        { status: 400 },
+      );
+    }
+    const existing = await mp.getCoachByUserId(user.id);
     const educationDocs: mp.CoachDoc[] = Array.isArray(body.education_docs) ? body.education_docs : [];
     const workDocs: mp.CoachDoc[] = Array.isArray(body.work_docs) ? body.work_docs : [];
 
@@ -94,8 +102,10 @@ export async function POST(request: Request) {
       avatar_url: body.avatar_url ?? null,
       headline: String(body.headline ?? "").trim() || null,
       bio: String(body.bio ?? "").trim() || null,
-      companies: strArr(body.companies),
-      schools: strArr(body.schools),
+      location_city: String(body.location_city ?? "").trim() || null,
+      location_country: String(body.location_country ?? "").trim() || null,
+      companies: existing?.companies ?? [],
+      schools: existing?.schools ?? [],
       topic_tags: strArr(body.topic_tags),
       focus_areas: strArr(body.focus_areas),
       price_single: priceSingle,

@@ -10,6 +10,7 @@ import CoachBadge from "@/components/CoachBadge";
 import type { MarketplaceCoach } from "@/lib/marketplaceFirestore";
 import { focusAreaLabel } from "@/lib/coachFocusAreas";
 import { useSpeechRecognition } from "@/lib/useSpeechRecognition";
+import { CITY_OPTIONS, formatLocation } from "@/lib/geoOptions";
 
 interface SearchHit {
   coach: MarketplaceCoach;
@@ -47,12 +48,14 @@ function DirectoryInner() {
   const verified = sp.get("verified") === "1";
   const tag = sp.get("tag") ?? "";
   const maxPrice = sp.get("maxPrice") ?? "";
+  const loc = sp.get("loc") ?? "";
   const tierParam = sp.get("tier") ?? "";
   const tier = tierParam === "peer" || tierParam === "coach" ? tierParam : "";
   // 后端沿用 peer / mentor 作为分级字段，对外统一叫 Peer / Coach
   const apiTier = tier === "coach" ? "mentor" : tier;
 
   const [input, setInput] = useState(q);
+  const [locInput, setLocInput] = useState(loc);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -76,6 +79,7 @@ function DirectoryInner() {
   };
 
   useEffect(() => { setInput(q); }, [q]);
+  useEffect(() => { setLocInput(loc); }, [loc]);
 
   const updateParams = useCallback((patch: Record<string, string>) => {
     const next = new URLSearchParams(sp.toString());
@@ -98,6 +102,7 @@ function DirectoryInner() {
           if (verified) params.set("verified", "1");
           if (tag) params.set("tag", tag);
           if (maxPrice) params.set("maxPrice", maxPrice);
+          if (loc) params.set("loc", loc);
           if (apiTier) params.set("tier", apiTier);
           const r = await fetch(`/api/coaches?${params.toString()}`, {
             cache: "no-store",
@@ -121,6 +126,7 @@ function DirectoryInner() {
               verifiedOnly: verified,
               tag: tag || undefined,
               maxPrice: maxPrice ? parseInt(maxPrice) : undefined,
+              location: loc || undefined,
               tier: apiTier || undefined,
             }),
           });
@@ -137,7 +143,7 @@ function DirectoryInner() {
       }
     };
     doSearch();
-  }, [q, verified, tag, maxPrice, tier, reloadKey]);
+  }, [q, verified, tag, maxPrice, loc, tier, reloadKey]);
 
   return (
     <AppShell>
@@ -157,7 +163,7 @@ function DirectoryInner() {
         {/* 自然语言搜索框 */}
         <div className="mt-6 space-y-3 rounded-2xl border border-border bg-white p-5">
           <form
-            className="space-y-3"
+            className="mx-auto w-full max-w-2xl space-y-3"
             onSubmit={(e) => { e.preventDefault(); updateParams({ q: input.trim() }); }}
           >
             <div className="relative">
@@ -257,6 +263,42 @@ function DirectoryInner() {
             >
               <VerifiedBadge size={14} /> {t("filters.verifiedOnly")}
             </button>
+            <span className="mx-1 h-4 w-px bg-border" />
+            <div className="flex items-center gap-1 rounded-full border border-border bg-white py-1 pl-2.5 pr-1.5 focus-within:border-brand">
+              <span className="text-[11px] text-muted-foreground">📍</span>
+              <input
+                list="coach-city-options"
+                value={locInput}
+                onChange={(e) => setLocInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    updateParams({ loc: locInput.trim() });
+                  }
+                }}
+                onBlur={() => {
+                  if (locInput.trim() !== loc) updateParams({ loc: locInput.trim() });
+                }}
+                placeholder="按现居城市"
+                aria-label="按现居城市筛选"
+                className="w-24 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+              />
+              <datalist id="coach-city-options">
+                {CITY_OPTIONS.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              {loc && (
+                <button
+                  type="button"
+                  onClick={() => updateParams({ loc: "" })}
+                  aria-label="清除地点筛选"
+                  className="rounded-full px-1 text-xs text-muted-foreground hover:text-brand"
+                >
+                  ×
+                </button>
+              )}
+            </div>
             <span className="mx-1 h-4 w-px bg-border" />
             {POPULAR_TAGS.map((tagOption) => (
               <button key={tagOption.value}
@@ -363,6 +405,11 @@ function DirectoryInner() {
                         <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                           {c.headline || t("card.fallbackHeadline")}
                         </p>
+                        {formatLocation(c.location_city, c.location_country) && (
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            📍 {formatLocation(c.location_city, c.location_country)}
+                          </p>
+                        )}
                       </div>
                     </div>
 

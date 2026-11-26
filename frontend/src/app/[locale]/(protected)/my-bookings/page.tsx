@@ -15,6 +15,8 @@ const STATUS_META: Record<string, { key: string; cls: string }> = {
   released: { key: "released", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   refunded: { key: "refunded", cls: "bg-muted text-muted-foreground border-border" },
   pending_wechat: { key: "pending_wechat", cls: "bg-amber-50 text-amber-700 border-amber-200" },
+  accepted: { key: "accepted", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  rejected: { key: "rejected", cls: "bg-muted text-muted-foreground border-border" },
 };
 
 function fmt(iso: string, locale: string) {
@@ -155,7 +157,15 @@ function BookingCard({ b, onChanged }: { b: BookingWithRelations; onChanged: () 
           <p className="break-words">
             {t("card.questionLabel")}<b className="text-foreground">{b.question || "—"}</b>
           </p>
-          <p className="break-words">{t("card.conciergeNote")}</p>
+          {b.status === "accepted" ? (
+            <p className="break-words">{t("card.acceptedNote")}</p>
+          ) : b.status === "rejected" ? (
+            <p className="break-words rounded-lg bg-muted px-2.5 py-2 text-foreground/80">
+              {t("card.rejectedNote", { reason: b.reject_reason || t("card.rejectedFallback") })}
+            </p>
+          ) : (
+            <p className="break-words">{t("card.conciergeNote")}</p>
+          )}
         </div>
       ) : (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -246,8 +256,8 @@ function MyBookingsInner() {
   useEffect(() => { void load(); }, [load]);
 
   // pending_wechat：Concierge 预约（平台人工对接中），也属于「进行中」
-  const upcoming = bookings.filter((b) => ["held", "confirmed", "pending_wechat"].includes(b.status));
-  const past = bookings.filter((b) => ["released", "refunded", "completed"].includes(b.status));
+  const upcoming = bookings.filter((b) => ["held", "confirmed", "pending_wechat", "accepted"].includes(b.status));
+  const past = bookings.filter((b) => ["released", "refunded", "completed", "rejected"].includes(b.status));
 
   return (
     <div className="min-h-screen bg-muted">

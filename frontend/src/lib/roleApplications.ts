@@ -39,6 +39,8 @@ export interface ApplicationProfile {
   avatar_url?: string | null;
   headline?: string | null;
   bio?: string | null;
+  location_city?: string | null;
+  location_country?: string | null;
   companies?: string[];
   schools?: string[];
   topic_tags?: string[];
@@ -385,6 +387,8 @@ function normalizeProfile(input: unknown): ApplicationProfile {
     avatar_url: (src.avatar_url as string) || null,
     headline: String(src.headline ?? "").trim().slice(0, 120) || null,
     bio: String(src.bio ?? "").trim().slice(0, 2000) || null,
+    location_city: String(src.location_city ?? "").trim().slice(0, 60) || null,
+    location_country: String(src.location_country ?? "").trim().slice(0, 60) || null,
     companies: strArr(src.companies),
     schools: strArr(src.schools),
     topic_tags: strArr(src.topic_tags),
@@ -894,6 +898,8 @@ function coachSearchText(app: RoleApplication): string {
     p.display_name,
     p.headline,
     p.bio,
+    p.location_city,
+    p.location_country,
     p.companies?.join(" | "),
     p.schools?.join(" | "),
     p.topic_tags?.join(" | "),
@@ -1070,6 +1076,8 @@ export async function decideApplication(input: DecisionInput): Promise<RoleAppli
       avatar_url: p.avatar_url ?? null,
       headline: p.headline ?? null,
       bio: p.bio ?? null,
+      location_city: p.location_city ?? null,
+      location_country: p.location_country ?? null,
       companies: p.companies ?? [],
       schools: p.schools ?? [],
       topic_tags: p.topic_tags ?? [],

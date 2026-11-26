@@ -7,6 +7,8 @@ import { authHeaders } from "@/lib/firebase";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { COMPANY_OPTIONS, SCHOOL_OPTIONS } from "@/lib/orgOptions";
+import { CITY_OPTIONS, COUNTRY_OPTIONS } from "@/lib/geoOptions";
+import { PRESET_AVATARS } from "@/lib/presetAvatars";
 
 type CoachDoc = { path: string; name: string; uploaded_at: string };
 type Tier = "peer" | "mentor";
@@ -36,6 +38,8 @@ interface Coach {
   avatar_url: string | null;
   headline: string | null;
   bio: string | null;
+  location_city: string | null;
+  location_country: string | null;
   companies: string[];
   schools: string[];
   topic_tags: string[];
@@ -205,6 +209,8 @@ export default function CoachProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [headline, setHeadline] = useState("");
   const [bio, setBio] = useState("");
+  const [locationCountry, setLocationCountry] = useState("");
+  const [locationCity, setLocationCity] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [focusAreas, setFocusAreas] = useState<string[]>([]);
   const [priceSingle, setPriceSingle] = useState("");
@@ -244,6 +250,8 @@ export default function CoachProfilePage() {
       setAvatarUrl(c.avatar_url ?? null);
       setHeadline(c.headline ?? "");
       setBio(c.bio ?? "");
+      setLocationCountry(c.location_country ?? "");
+      setLocationCity(c.location_city ?? "");
       setTags(c.topic_tags ?? []);
       setFocusAreas(c.focus_areas ?? []);
       setPriceSingle(c.price_single != null ? String(c.price_single) : "");
@@ -325,6 +333,8 @@ export default function CoachProfilePage() {
           avatar_url: avatarUrl,
           headline,
           bio,
+          location_country: locationCountry,
+          location_city: locationCity,
           topic_tags: tags,
           focus_areas: focusAreas,
           price_single: priceSingle === "" ? null : Number(priceSingle),
@@ -495,31 +505,85 @@ export default function CoachProfilePage() {
             <Field label={t("profileEditor.meetingLink")}>
               <input value={meetingLink} onChange={(e) => setMeetingLink(e.target.value)} placeholder="https://" className="input-primary" />
             </Field>
+            <Field label={t("profileEditor.location")} full>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <select
+                  value={locationCountry}
+                  onChange={(e) => setLocationCountry(e.target.value)}
+                  className="input-primary"
+                >
+                  <option value="">{t("profileEditor.locationCountryPlaceholder")}</option>
+                  {COUNTRY_OPTIONS.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <input
+                  list="profile-city-options"
+                  value={locationCity}
+                  onChange={(e) => setLocationCity(e.target.value)}
+                  placeholder={t("profileEditor.locationCityPlaceholder")}
+                  className="input-primary"
+                />
+                <datalist id="profile-city-options">
+                  {CITY_OPTIONS.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">{t("profileEditor.locationHint")}</p>
+            </Field>
             <Field label={t("profileEditor.bio")} full>
               <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={4} className="input-primary" />
             </Field>
           </div>
 
-          <div className="mt-4 flex items-center gap-3">
-            {avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarUrl} alt="avatar" className="h-12 w-12 rounded-full object-cover" />
-            ) : (
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-xs text-muted-foreground">头像</div>
-            )}
-            <label className="cursor-pointer rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground hover:border-brand">
-              {busy === "avatar" ? "上传中…" : t("profileEditor.changeAvatar")}
-              <input
-                type="file"
-                accept=".jpg,.jpeg,.png"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void uploadAvatar(f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
+          <div className="mt-4 rounded-xl border border-border bg-muted/30 p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={avatarUrl} alt="avatar" className="h-12 w-12 rounded-full object-cover" />
+              ) : (
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-xs text-muted-foreground">头像</div>
+              )}
+              <label className="cursor-pointer rounded-full border border-border bg-white px-3 py-1.5 text-xs text-muted-foreground hover:border-brand">
+                {busy === "avatar" ? "上传中…" : t("profileEditor.changeAvatar")}
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.png"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadAvatar(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <span className="text-[11px] text-muted-foreground">{t("profileEditor.avatarPresetHint")}</span>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {PRESET_AVATARS.map((a) => {
+                const active = avatarUrl === a.src;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    title={a.label}
+                    aria-label={a.label}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setAvatarUrl(a.src);
+                      setMsg(t("profileEditor.avatarPresetPicked"));
+                    }}
+                    className={`h-11 w-11 overflow-hidden rounded-full border-2 transition-all ${
+                      active ? "border-brand ring-2 ring-brand/20" : "border-transparent hover:border-brand-border"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={a.src} alt={a.label} className="h-full w-full object-cover" />
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <button

@@ -18,6 +18,7 @@ interface SearchRequestBody {
   verifiedOnly?: boolean;
   tag?: string;
   maxPrice?: number;
+  location?: string;
   limit?: number;
   tier?: 'peer' | 'mentor';
 }
@@ -108,7 +109,7 @@ async function loadCandidates(filter: mp.ListCoachesFilter): Promise<ScoredCoach
     let vec = vecMap.get(c.id) ?? null;
     let st = textMap.get(c.id) ?? null;
     if (!st) {
-      st = [c.display_name, c.headline, c.bio, ...(c.companies ?? []), ...(c.schools ?? []), ...(c.topic_tags ?? [])].filter(Boolean).join("\n");
+      st = [c.display_name, c.headline, c.bio, c.location_city, c.location_country, ...(c.companies ?? []), ...(c.schools ?? []), ...(c.topic_tags ?? [])].filter(Boolean).join("\n");
     }
     if (!vec) {
       lazyJobs.push((async () => {
@@ -164,7 +165,7 @@ async function rerankWithLLM(
   const coachText = candidates
     .map((c, i) => {
       const co = c.coach;
-      return `[${i + 1}] id=${co.id}\n名字: ${co.display_name}\n标签: ${(co.topic_tags ?? []).join("/")}\n背景: ${(co.companies ?? []).join(" / ")} / ${(co.schools ?? []).join(" / ")}\n简介: ${co.bio ?? co.headline ?? ""}\n价格: $${co.price_single ?? "N/A"}`;
+      return `[${i + 1}] id=${co.id}\n名字: ${co.display_name}\n现居: ${[co.location_city, co.location_country].filter(Boolean).join(" · ") || "未填写"}\n标签: ${(co.topic_tags ?? []).join("/")}\n背景: ${(co.companies ?? []).join(" / ")} / ${(co.schools ?? []).join(" / ")}\n简介: ${co.bio ?? co.headline ?? ""}\n价格: $${co.price_single ?? "N/A"}`;
     })
     .join("\n\n");
 
@@ -202,6 +203,7 @@ export async function POST(request: Request): Promise<Response> {
     verifiedOnly: body.verifiedOnly,
     tag: body.tag,
     maxPrice: body.maxPrice,
+    location: body.location?.trim() || undefined,
     tier: body.tier === 'peer' || body.tier === 'mentor' ? body.tier : undefined,
     limit: 200,
   };
@@ -219,7 +221,7 @@ export async function POST(request: Request): Promise<Response> {
 
     // compute per-candidate scores
     const docTokens = candidates.map((c) =>
-      tokenize([c.coach.display_name, c.coach.headline, c.coach.bio, ...(c.coach.topic_tags ?? [])].filter(Boolean).join("\n")),
+      tokenize([c.coach.display_name, c.coach.headline, c.coach.bio, c.coach.location_city, c.coach.location_country, ...(c.coach.topic_tags ?? [])].filter(Boolean).join("\n")),
     );
     const idf = computeIDF(docTokens);
 

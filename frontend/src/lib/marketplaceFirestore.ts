@@ -74,6 +74,9 @@ export interface MarketplaceCoach {
   avatar_url: string | null;
   headline: string | null;
   bio: string | null;
+  /** 现居地（用于按城市/国家搜索，例如“纽约”“新加坡”） */
+  location_city: string | null;
+  location_country: string | null;
   companies: string[];
   schools: string[];
   topic_tags: string[];
@@ -124,7 +127,9 @@ export interface CoachSlot {
   status: 'available' | 'booked' | 'blocked';
 }
 
-export type OrderStatus = 'held' | 'confirmed' | 'completed' | 'released' | 'refunded';
+export type OrderStatus = 'held' | 'confirmed' | 'completed' | 'released' | 'refunded'
+  /** Concierge 预约（人工对接）状态 */
+  | 'pending_wechat' | 'accepted' | 'rejected';
 export type PaymentStatus = 'pending' | 'paid' | 'refunded';
 
 export interface CoachOrder {
@@ -186,6 +191,8 @@ export interface ListCoachesFilter {
   includeUnverified?: boolean;
   tag?: string;
   maxPrice?: number;
+  /** 按现居地筛选（城市或国家，包含匹配） */
+  location?: string;
   limit?: number;
   tier?: CoachTier;
 }
@@ -208,6 +215,8 @@ function buildCoachSearchText(c: {
   display_name: string;
   headline?: string | null;
   bio?: string | null;
+  location_city?: string | null;
+  location_country?: string | null;
   companies?: string[];
   schools?: string[];
   topic_tags?: string[];
@@ -219,6 +228,8 @@ function buildCoachSearchText(c: {
   if (c.display_name) parts.push(c.display_name);
   if (c.headline) parts.push(c.headline);
   if (c.bio) parts.push(c.bio);
+  if (c.location_city) parts.push(`现居 ${c.location_city}`);
+  if (c.location_country) parts.push(c.location_country);
   if (c.companies?.length) parts.push(c.companies.join(" | "));
   if (c.schools?.length) parts.push(c.schools.join(" | "));
   if (c.topic_tags?.length) parts.push(c.topic_tags.join(" | "));
@@ -246,6 +257,8 @@ function parseCoach(id: string, row: Record<string, unknown>): MarketplaceCoach 
     avatar_url: (row.avatar_url as string) ?? null,
     headline: (row.headline as string) ?? null,
     bio: (row.bio as string) ?? null,
+    location_city: (row.location_city as string) ?? null,
+    location_country: (row.location_country as string) ?? null,
     companies: (row.companies as string[]) ?? [],
     schools: (row.schools as string[]) ?? [],
     topic_tags: (row.topic_tags as string[]) ?? [],
@@ -350,7 +363,16 @@ export async function listCoaches(filter: ListCoachesFilter = {}): Promise<Marke
       c.bio?.toLowerCase().includes(q) ||
       c.companies.some((x) => x.toLowerCase().includes(q)) ||
       c.schools.some((x) => x.toLowerCase().includes(q)) ||
+      c.location_city?.toLowerCase().includes(q) ||
+      c.location_country?.toLowerCase().includes(q) ||
       c.topic_tags.some((x) => x.toLowerCase().includes(q)),
+    );
+  }
+  if (filter.location) {
+    const loc = filter.location.trim().toLowerCase();
+    coaches = coaches.filter((c) =>
+      (c.location_city ?? "").toLowerCase().includes(loc) ||
+      (c.location_country ?? "").toLowerCase().includes(loc),
     );
   }
   if (filter.tag) {
@@ -383,6 +405,9 @@ export interface CoachProfileInput {
   avatar_url?: string | null;
   headline?: string | null;
   bio?: string | null;
+  /** 现居地：城市 / 国家（可选） */
+  location_city?: string | null;
+  location_country?: string | null;
   companies?: string[];
   schools?: string[];
   topic_tags?: string[];
@@ -416,6 +441,8 @@ export async function upsertCoachProfile(userId: string, input: CoachProfileInpu
     avatar_url: input.avatar_url ?? null,
     headline: input.headline ?? null,
     bio: input.bio ?? null,
+    location_city: input.location_city ?? null,
+    location_country: input.location_country ?? null,
     companies: input.companies ?? [],
     schools: input.schools ?? [],
     topic_tags: input.topic_tags ?? [],
@@ -891,6 +918,10 @@ export interface BookingWithRelations extends CoachBooking {
   source?: 'coach' | 'concierge';
   question?: string | null;
   expected_time?: string | null;
+  /** Concierge 预约：学员留下的联系方式（仅教练本人 / 平台可见） */
+  contact?: string | null;
+  /** 教练拒绝时选择的预设理由文案 */
+  reject_reason?: string | null;
 }
 
 async function attachRelations(
@@ -986,7 +1017,67 @@ export async function listConciergeBookingsAsCoachee(userId: string): Promise<Bo
     source: 'concierge',
     question: r.question ?? '',
     expected_time: r.expected_time ?? '',
+    reject_reason: r.reject_reason ?? null,
   }));
+}
+
+/** 教练视角：发给我的 Concierge 预约（含学员联系方式，仅本人可见） */
+export async function listConciergeBookingsAsCoach(coachUserId: string): Promise<BookingWithRelations[]> {
+  const coach = await getCoachByUserId(coachUserId);
+  if (!coach) return [];
+  const snap = await db().collection('concierge_bookings')
+    .where('coach_id', '==', coach.id).get();
+  if (snap.empty) return [];
+  const rows = (snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Array<Record<string, any>>)
+    .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
+  const self = toPublicLite(coach);
+  return rows.map((r) => ({
+    id: r.id,
+    order_id: '',
+    coachee_id: r.user_id,
+    coach_id: r.coach_id || '',
+    slot_id: '',
+    status: (r.status ?? 'pending_wechat') as OrderStatus,
+    meeting_snapshot: null,
+    created_at: r.created_at,
+    confirmed_at: null,
+    completed_at: null,
+    released_at: null,
+    refunded_at: null,
+    coach: self,
+    slot: null,
+    order: null,
+    review: null,
+    coachee_name: r.user_name || r.user_email || null,
+    source: 'concierge',
+    question: r.question ?? '',
+    expected_time: r.expected_time ?? '',
+    contact: r.contact ?? null,
+    reject_reason: r.reject_reason ?? null,
+  }));
+}
+
+/** 教练接受 / 拒绝 Concierge 预约（只能操作发给自己的那条） */
+export async function coachDecideConciergeBooking(
+  coachUserId: string,
+  bookingId: string,
+  action: 'accept' | 'reject',
+  rejectReason: string | null,
+): Promise<void> {
+  const coach = await getCoachByUserId(coachUserId);
+  if (!coach) throw new MarketplaceError(404, '接单档案不存在');
+  const ref = db().collection('concierge_bookings').doc(bookingId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new MarketplaceError(404, '预约不存在');
+  const data = snap.data()!;
+  if (data.coach_id !== coach.id) throw new MarketplaceError(403, '无权操作');
+  if (data.status !== 'pending_wechat') throw new MarketplaceError(400, '该预约已处理，无需重复操作');
+  await ref.update({
+    status: action === 'accept' ? 'accepted' : 'rejected',
+    reject_reason: action === 'reject' ? rejectReason : null,
+    decided_at: now(),
+    updated_at: now(),
+  });
 }
 
 export async function listBookingsAsCoach(coachUserId: string): Promise<BookingWithRelations[]> {

@@ -18,13 +18,18 @@
     "title": "头像照片",
     "alt": "头像",
     "uploading": "上传中…",
-    "upload": "上传头像"
+    "upload": "上传头像",
+    "presetHint": "或从预设头像中选一个："
   },
   "basic": {
     "displayName": "教练昵称",
     "displayNamePlaceholder": "例如：林溪",
     "headline": "一句话标题",
     "headlinePlaceholder": "例如：前字节产品总监｜帮你完成互联网转型",
+    "location": "现居地",
+    "locationCountryPlaceholder": "选择国家/地区",
+    "locationCityPlaceholder": "城市（可输入）",
+    "locationHint": "会小字展示在教练卡片和个人主页，方便学员按城市找到你。",
     "bio": "个人介绍",
     "bioPlaceholder": "你的经历、擅长的辅导方式、可以帮学员解决什么问题…",
     "companies": "过往公司（回车添加多个）",
