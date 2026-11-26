@@ -113,7 +113,7 @@ function LoginInner() {
     }
   }, [user, loading, next, sentTo, signupInProgress, router]);
 
-  // 已登录用户再点邀请链接：按码类型落地，并把类型补记到档案，避免下次登录又回到学员引导
+  // 已登录用户再点邀请链接：补记邀请类型，并按“当前角色 / 在审申请 / 码类型”落地
   useEffect(() => {
     if (loading || signupInProgress || sentTo || next) return;
     if (!user || !inviteParam || !inviteType) return;
@@ -128,12 +128,33 @@ function LoginInner() {
       } catch {
         /* 已使用或失效都不影响落地 */
       }
-      if (active) router.replace(inviteLandingPath(inviteType));
+      let me: {
+        role?: string;
+        roleStatus?: string;
+        applicationStatus?: string | null;
+        requestedRole?: "peer" | "coach" | null;
+      } | null = null;
+      try {
+        const r = await fetch("/api/me", { headers: await authHeaders(), cache: "no-store" });
+        if (r.ok) me = await r.json();
+      } catch {
+        /* 忽略：退回按码类型落地 */
+      }
+      if (!active) return;
+      if (me?.role && me.role !== "none" && me?.roleStatus === "active") {
+        router.replace("/coach");
+        return;
+      }
+      if (me?.applicationStatus && APPLY_STATUSES.includes(me.applicationStatus)) {
+        router.replace(`/become-coach?role=${me.requestedRole || inviteType}`);
+        return;
+      }
+      router.replace(inviteLandingPath(inviteType));
     })();
     return () => {
       active = false;
     };
-    // inviteLandingPath 是纯函数，无需加入依赖
+    // inviteLandingPath / APPLY_STATUSES 是纯常量，无需加入依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading, inviteParam, inviteType, next, sentTo, signupInProgress, router]);
 
@@ -169,9 +190,9 @@ function LoginInner() {
     return t("invite.invalid");
   };
 
-  // coach 码 → 教练申请流程；peer 码 → 学员探索流程
-  const inviteLandingPath = (type: "peer" | "coach") =>
-    type === "coach" ? "/become-coach?role=coach" : "/onboarding";
+  // peer 码和 coach 码都是“来当教练”的邀请，只是预选角色不同
+  const inviteLandingPath = (type: "peer" | "coach") => `/become-coach?role=${type}`;
+  const APPLY_STATUSES = ["draft", "submitted", "under_review", "needs_info"];
 
   const handleSubmit = async () => {
     setError("");
@@ -306,16 +327,17 @@ function LoginInner() {
               router.replace(next);
               return;
             }
-            // 邀请类型以服务端档案为准（换设备/换浏览器登录也不会丢），
-            // localStorage 与当前链接上的码作为兜底。
+            // 邀请类型：当前链接上的码 > 本地缓存 > 服务端档案
             const storedType = localStorage.getItem("pathway:invite-type");
             const localInvite =
               storedType === "peer" || storedType === "coach" ? storedType : null;
-            let resolvedInvite: "peer" | "coach" | null = localInvite || inviteType;
+            let resolvedInvite: "peer" | "coach" | null = inviteType || localInvite;
             let me: {
               role?: string;
               roleStatus?: string;
               inviteType?: "peer" | "coach" | null;
+              applicationStatus?: string | null;
+              requestedRole?: "peer" | "coach" | null;
             } | null = null;
             try {
               const r = await fetch("/api/me", {
@@ -326,11 +348,18 @@ function LoginInner() {
             } catch {
               /* 网络异常时退回本地判断 */
             }
-            if (me?.inviteType === "peer" || me?.inviteType === "coach") {
+            if (!resolvedInvite && (me?.inviteType === "peer" || me?.inviteType === "coach")) {
               resolvedInvite = me.inviteType;
             }
-            if (me?.role === "coach" && me?.roleStatus === "active") {
+            // 已有角色：直接回自己的工作台，不被邀请链接反复拽回申请表单
+            if (me?.role && me.role !== "none" && me?.roleStatus === "active") {
               router.replace("/coach");
+              return;
+            }
+            // 已有申请在审 / 待补充：回到申请进度页（沿用原角色）
+            if (me?.applicationStatus && APPLY_STATUSES.includes(me.applicationStatus)) {
+              const p = me.requestedRole || me.inviteType || resolvedInvite || "peer";
+              router.replace(`/become-coach?role=${p}`);
               return;
             }
             // 只认当前账号的本地档案，判断学员是否已经完成过引导
@@ -352,12 +381,7 @@ function LoginInner() {
               : false;
             if (resolvedInvite) {
               localStorage.removeItem("pathway:invite-type");
-              if (resolvedInvite === "peer" && (profile?.current_role || storedHasData)) {
-                // 已入学的老学员点 peer 码回工作台，不再重走引导
-                router.replace("/coach");
-              } else {
-                router.replace(inviteLandingPath(resolvedInvite));
-              }
+              router.replace(inviteLandingPath(resolvedInvite));
               return;
             }
             if (profile?.current_role || storedHasData) {
