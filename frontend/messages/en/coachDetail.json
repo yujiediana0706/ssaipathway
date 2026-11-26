@@ -26,13 +26,13 @@
     "pricingUnavailable": "This coach doesn't offer this pricing option",
     "failed": "Booking failed",
     "submitting": "Submitting…",
-    "submit": "Submit booking (free beta)",
+    "submit": "Submit booking",
     "signInToBook": "Sign in to book",
-    "escrowNote": "No fees are charged during the beta. After submitting, we'll contact you on WeChat within 1 business day.",
+    "escrowNote": "After submitting, the platform will confirm the time and payment method with you within 1 business day.",
     "joinMeeting": "🎥 Join video call",
     "signIn": "Sign in",
     "signInHint": "to book and view the meeting link",
-    "paymentUnavailable": "No fees are charged during the beta; the platform will match you manually.",
+    "paymentUnavailable": "Pricing is set by the coach; the platform will confirm the payment method with you.",
     "rateLimited": "Too many attempts. Please try again later."
   },
   "disclaimer": {

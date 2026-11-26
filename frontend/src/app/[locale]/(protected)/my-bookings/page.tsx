@@ -7,6 +7,7 @@ import { Link } from "@/i18n/routing";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { authHeaders } from "@/lib/firebase";
 import type { BookingWithRelations, CoachSlot, CoachReview } from "@/lib/marketplaceFirestore";
+import { coachPriceSummary } from "@/lib/pricing";
 
 const STATUS_META: Record<string, { key: string; cls: string }> = {
   held: { key: "held", cls: "bg-amber-50 text-amber-700 border-amber-200" },
@@ -145,7 +146,7 @@ function BookingCard({ b, onChanged }: { b: BookingWithRelations; onChanged: () 
           )}
           <p className="mt-1 break-words text-xs text-muted-foreground">
             {isConcierge
-              ? `${b.expected_time || t("card.timeTbd")} · ${t("card.freeBeta")}`
+              ? (b.expected_time || t("card.timeTbd"))
               : `${b.slot ? fmt(b.slot.start_at, locale) : t("card.timeTbd")} · ${isPackage ? t("card.package") : t("card.single")}`}
           </p>
         </div>
@@ -157,6 +158,9 @@ function BookingCard({ b, onChanged }: { b: BookingWithRelations; onChanged: () 
           <p className="break-words">
             {t("card.questionLabel")}<b className="text-foreground">{b.question || "—"}</b>
           </p>
+          {b.coach && (
+            <p className="break-words">{t("card.priceLabel")}<b className="text-foreground">{coachPriceSummary(b.coach)}</b></p>
+          )}
           {b.status === "accepted" ? (
             <p className="break-words">{t("card.acceptedNote")}</p>
           ) : b.status === "rejected" ? (

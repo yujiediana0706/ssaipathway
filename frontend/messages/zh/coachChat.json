@@ -82,7 +82,7 @@
   },
   "human": {
     "title": "真人 1v1 教练市场",
-    "desc": "按公司、学校、话题找到与你背景相似的过来人。内测期间免费，由平台人工对接。",
+    "desc": "按公司、学校、话题找到与你背景相似的过来人。价格由教练自行设定，由平台人工对接。",
     "manage": "教练管理台",
     "viewAll": "查看全部教练 →",
     "loading": "加载教练中…",
@@ -90,7 +90,7 @@
     "becomeCoach": "成为教练",
     "perSession": "¥{price} / {duration} 分钟",
     "contactForPrice": "私信询价",
-    "freeDuringBeta": "内测免费",
+    "freeDuringBeta": "按教练定价",
     "new": "新"
   }
 }

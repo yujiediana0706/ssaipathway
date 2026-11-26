@@ -7,6 +7,7 @@ import VerifiedBadge from "@/components/VerifiedBadge";
 import { authHeaders } from "@/lib/firebase";
 import type { BookingWithRelations, MarketplaceCoach, CoachDoc, CoachSlot } from "@/lib/marketplaceFirestore";
 import { BOOKING_REJECT_REASONS } from "@/lib/bookingRejectReasons";
+import { coachPriceSummary } from "@/lib/pricing";
 
 type Tab = "bookings" | "slots" | "earnings" | "verify";
 
@@ -163,7 +164,7 @@ function BookingsTab() {
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {isConcierge
-                    ? `${b.expected_time || t("bookings.timeTbd")} · ${t("bookings.conciergeFree")}`
+                    ? `${b.expected_time || t("bookings.timeTbd")} · ${b.coach ? coachPriceSummary(b.coach) : t("bookings.priceTbd")}`
                     : `${b.slot ? fmt(b.slot.start_at, locale, t) : t("bookings.timeTbd")} · ${b.order?.kind === "package_5" ? t("bookings.package", { amount: b.order.amount }) : t("bookings.single", { amount: b.order?.amount ?? 0 })}`}
                 </p>
               </div>

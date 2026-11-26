@@ -39,9 +39,10 @@
     "empty": "No bookings yet.",
     "student": "Student",
     "timeTbd": "Time to be confirmed",
-    "package": "5-session package (free during beta)",
-    "single": "Single session (free during beta)",
-    "conciergeFree": "Free during beta",
+    "package": "5-session package",
+    "single": "Single session",
+    "conciergeFree": "Coach-set pricing",
+    "priceTbd": "Price to be confirmed",
     "confirm": "Confirm booking",
     "reject": "Decline",
     "rejectReason": "Coach schedule conflict",
@@ -67,9 +68,9 @@
     "delete": "Delete"
   },
   "earnings": {
-    "total": "Total (free during beta)",
+    "total": "Total",
     "sessions": "Completed sessions",
-    "note": "No fees are charged during the beta and online payments are not available yet. This section only records completed sessions; no actual settlement takes place."
+    "note": "This only records completed sessions and their amounts. Actual collection and settlement are confirmed by the platform."
   },
   "verify": {
     "verifiedTitle": "You are a Verified coach",

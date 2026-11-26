@@ -31,7 +31,7 @@
     "features": {
       "eyebrow": "Three Ways to Start",
       "title": "选一条路，今天就可以开始。",
-      "subtitle": "三个入口独立可用，都能免费体验。诊断报告可完整生成；简历导出、教练预约需要注册。",
+      "subtitle": "三个入口独立可用，诊断可免费体验；简历导出与教练预约需要注册。",
       "items": {
         "diagnosis": {
           "number": "01",
@@ -63,7 +63,7 @@
       "cta": "查看所有教练",
       "cards": {
         "verified": { "title": "平台审核", "desc": "教练身份与材料经平台审核" },
-        "pricing": { "title": "内测免费", "desc": "内测期间不收取任何费用，由平台人工对接" },
+        "pricing": { "title": "按教练定价", "desc": "每位教练自行设定单次与套餐价格，平台负责对接与协调" },
         "format": { "title": "灵活形式", "desc": "线上 1v1 视频，时间双方预约" }
       }
     },

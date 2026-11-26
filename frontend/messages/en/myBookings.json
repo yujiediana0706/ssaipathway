@@ -2,7 +2,7 @@
   "loading": "Loading…",
   "header": {
     "title": "My bookings",
-    "description": "After you submit, the platform matches you manually. No fees are charged during the beta."
+    "description": "After you submit, the platform matches you manually. Pricing is set by the coach."
   },
   "success": "✅ Booking submitted. The platform will contact you on WeChat within 1 business day.",
   "empty": "No bookings yet.",
@@ -22,16 +22,17 @@
   "card": {
     "coachFallback": "Coach",
     "conciergeTitle": "Platform match · pending",
-    "conciergeNote": "The platform will contact you on WeChat within 1 business day. No fees are charged during the beta.",
+    "conciergeNote": "The platform will contact you on WeChat within 1 business day to confirm the time and payment method.",
     "acceptedNote": "Your coach accepted the booking and will reach out to confirm the time.",
     "rejectedNote": "The coach could not take this one right now: “{reason}”. You can pick another coach or try again later.",
     "rejectedFallback": "the coach's schedule is full",
-    "freeBeta": "Free during beta",
+    "freeBeta": "Coach-set pricing",
+    "priceLabel": "Reference price: ",
     "questionLabel": "Your question: ",
     "timeTbd": "Time to be determined",
     "package": "5-session package",
     "single": "Single session",
-    "amount": "Fee (free during beta): ",
+    "amount": "Fee: ",
     "remaining": "Package remaining: {count} sessions",
     "cancel": "Cancel booking",
     "joinMeeting": "🎥 Join video call",

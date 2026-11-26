@@ -58,7 +58,7 @@
     "rating": "{rating} ({count})",
     "fromPrice": "From ¥{price}/{duration} min",
     "askPrice": "Message for pricing",
-    "freeDuringBeta": "Free during beta"
+    "freeDuringBeta": "Coach-set pricing"
   },
   "disclaimer": {
     "title": "Platform note",

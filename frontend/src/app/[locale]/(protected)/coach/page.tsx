@@ -10,6 +10,7 @@ import { IconButton } from "@/components/ui/Button";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { getStoredUser, type StoredUser } from "@/lib/userStore";
 import { getStoredReport, type SavedReport } from "@/lib/reportStore";
+import { coachPriceSummary } from "@/lib/pricing";
 import { authHeaders, getFirebaseAuth } from "@/lib/firebase";
 import { isLocalDataOwnedBy } from "@/lib/userScope";
 import { track } from "@/lib/analyticsClient";
@@ -1208,7 +1209,7 @@ function HumanCoachTab() {
               </div>
               <div className="mt-auto flex items-center justify-between border-t border-border pt-3">
                 <span className="text-sm font-semibold text-brand">
-                  {t("human.freeDuringBeta")}
+                  {coachPriceSummary(c)}
                 </span>
                 <span className="text-xs text-amber-500">
                   ★ {c.rating_avg ?? t("human.new")}

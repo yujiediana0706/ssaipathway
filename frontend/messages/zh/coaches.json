@@ -58,7 +58,7 @@
     "rating": "{rating}（{count}）",
     "fromPrice": "¥{price}/{duration} 分钟起",
     "askPrice": "私信询价",
-    "freeDuringBeta": "内测免费"
+    "freeDuringBeta": "按教练定价"
   },
   "disclaimer": {
     "title": "平台说明",

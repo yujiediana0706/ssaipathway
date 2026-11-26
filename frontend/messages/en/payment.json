@@ -1,16 +1,16 @@
 {
   "success": {
     "title": "Booking submitted",
-    "desc": "Your booking has been submitted. The platform will contact you on WeChat within 1 business day. No fees are charged during the beta.",
+    "desc": "Your booking has been submitted. The platform will contact you on WeChat within 1 business day to confirm pricing and payment.",
     "viewBookings": "View my bookings",
     "browseCoaches": "Browse more coaches",
-    "note": "No fees are charged during the beta and online payments are not available yet. Contact support if you have questions."
+    "note": "Pricing is set by the coach. Contact support if you have questions."
   },
   "cancel": {
     "title": "Cancelled",
     "desc": "This action was cancelled. You can choose a coach and submit a new booking at any time.",
     "backToCoaches": "Back to coaches",
     "backHome": "Back home",
-    "note": "No fees are charged during the beta and online payments are not available yet."
+    "note": "Pricing is set by the coach. You can choose another coach anytime."
   }
 }

@@ -63,7 +63,7 @@
       "cta": "View all coaches",
       "cards": {
         "verified": { "title": "Platform-reviewed", "desc": "Coach identity and materials reviewed by the platform" },
-        "pricing": { "title": "Free during beta", "desc": "No fees during the beta; the platform matches you manually" },
+        "pricing": { "title": "Coach-set pricing", "desc": "Each coach sets their own single-session and package prices; the platform handles matching" },
         "format": { "title": "Flexible format", "desc": "Online 1v1 video, mutually scheduled time" }
       }
     },

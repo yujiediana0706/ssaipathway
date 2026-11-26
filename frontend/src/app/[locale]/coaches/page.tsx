@@ -11,6 +11,7 @@ import type { MarketplaceCoach } from "@/lib/marketplaceFirestore";
 import { focusAreaLabel } from "@/lib/coachFocusAreas";
 import { useSpeechRecognition } from "@/lib/useSpeechRecognition";
 import { CITY_OPTIONS, formatLocation } from "@/lib/geoOptions";
+import { coachPriceSummary } from "@/lib/pricing";
 
 interface SearchHit {
   coach: MarketplaceCoach;
@@ -482,7 +483,7 @@ function DirectoryInner() {
                         ⭐ {c.rating_avg != null ? t("card.rating", { rating: c.rating_avg, count: c.review_count ?? 0 }) : t("card.noReviews")}
                       </span>
                       <span className="font-semibold text-brand">
-                        {t("card.freeDuringBeta")}
+                        {coachPriceSummary(c)}
                       </span>
                     </div>
                   </Link>

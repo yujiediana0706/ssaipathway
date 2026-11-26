@@ -83,7 +83,7 @@
   },
   "human": {
     "title": "1:1 Human Coach Marketplace",
-    "desc": "Find coaches with backgrounds similar to yours by company, school, or topic. Free during the beta, with manual matching by the platform.",
+    "desc": "Find coaches with backgrounds similar to yours by company, school, or topic. Pricing is set by each coach, with manual matching by the platform.",
     "manage": "Coach dashboard",
     "viewAll": "Browse all coaches →",
     "loading": "Loading coaches…",
@@ -91,7 +91,7 @@
     "becomeCoach": "Become a coach",
     "perSession": "¥{price} / {duration} min",
     "contactForPrice": "Contact for pricing",
-    "freeDuringBeta": "Free during beta",
+    "freeDuringBeta": "Coach-set pricing",
     "new": "New"
   }
 }

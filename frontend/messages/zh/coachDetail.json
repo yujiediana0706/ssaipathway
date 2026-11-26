@@ -26,13 +26,13 @@
     "pricingUnavailable": "该教练未开放此定价类型",
     "failed": "预约失败",
     "submitting": "提交中…",
-    "submit": "提交预约（内测免费）",
+    "submit": "提交预约",
     "signInToBook": "登录后预约",
-    "escrowNote": "内测期间不收取任何费用，提交后 1 个工作日内微信对接。",
+    "escrowNote": "提交后平台会在 1 个工作日内与你确认时间与支付方式。",
     "joinMeeting": "🎥 进入视频通话",
     "signIn": "登录",
     "signInHint": "后可预约与查看会议链接",
-    "paymentUnavailable": "内测期间不收取任何费用，由平台人工对接。",
+    "paymentUnavailable": "价格由教练设定，平台会与你确认支付方式。",
     "rateLimited": "操作过于频繁，请稍后再试。"
   },
   "disclaimer": {

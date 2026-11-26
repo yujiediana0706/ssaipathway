@@ -12,6 +12,7 @@ import { track, getAnonId } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
 import type { MarketplaceCoach, CoachSlot, CoachReview } from "@/lib/marketplaceFirestore";
 import { formatLocation } from "@/lib/geoOptions";
+import { coachPriceSummary } from "@/lib/pricing";
 
 function fmtSlot(iso: string, locale: string) {
   const d = new Date(iso);
@@ -336,9 +337,11 @@ export default function CoachDetailPage({ params }: { params: Promise<{ id: stri
                 提交你的职业困惑、联系方式和期望时间，专属顾问会在 <b className="text-brand">1 个工作日内</b> 通过微信联系你。
               </p>
 
-              <div className="mt-3 rounded-xl bg-brand-light/50 px-3 py-2.5">
-                <p className="text-[11px] leading-relaxed text-foreground/80">
-                  <b className="text-brand">验证期福利：</b>前 20 位用户享 1v1 人工对接，平台不收取任何费用。
+              <div className="mt-3 rounded-xl border border-brand-border/70 bg-brand-light/40 px-3 py-2.5">
+                <p className="text-[11px] text-muted-foreground">参考价格（由教练设定）</p>
+                <p className="mt-0.5 text-sm font-semibold text-brand">{coachPriceSummary(coach)}</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  提交预约后，平台会在 1 个工作日内与你确认时间与支付方式。
                 </p>
               </div>
 
@@ -406,6 +409,9 @@ export default function CoachDetailPage({ params }: { params: Promise<{ id: stri
               </IconButton>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">填写以下信息，专属顾问会尽快联系你</p>
+            <p className="mt-2 rounded-lg bg-muted px-3 py-2 text-xs text-foreground/80">
+              参考价格：<b className="text-brand">{coachPriceSummary(coach)}</b>
+            </p>
             <form onSubmit={submitConciergeBooking} className="mt-4 space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-foreground">想聊的问题 <span className="text-red-500">*</span></label>
