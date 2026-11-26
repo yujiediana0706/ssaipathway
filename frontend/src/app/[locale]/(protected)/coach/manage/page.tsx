@@ -31,6 +31,15 @@ export default function CoachManagePage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("bookings");
 
+  // 支持从侧边栏直接进入「可预约时间 / 收益」等标签
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested && ["bookings", "slots", "earnings", "verify"].includes(requested)) {
+      setTab(requested as Tab);
+    }
+  }, []);
+
   useEffect(() => {
     void (async () => {
       const r = await fetch("/api/coach/profile", { headers: await authHeaders() });

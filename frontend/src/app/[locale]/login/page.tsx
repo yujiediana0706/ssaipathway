@@ -600,6 +600,20 @@ function LoginInner() {
             </div>
           )}
 
+          <div className="mb-5 rounded-2xl border border-border bg-white px-4 py-3 text-xs leading-6 text-muted-foreground">
+            <p>
+              <b className="text-foreground">{t("roles.studentTitle")}</b>
+              <span className="ml-1">{t("roles.studentDesc")}</span>
+            </p>
+            <p className="mt-1.5">
+              <b className="text-foreground">{t("roles.coachTitle")}</b>
+              <span className="ml-1">{t("roles.coachDesc")}</span>
+              <Link href="/become-coach" className="ml-1 whitespace-nowrap text-brand underline underline-offset-2">
+                {t("roles.coachLink")}
+              </Link>
+            </p>
+          </div>
+
           <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
             {(["signin", "signup"] as Mode[]).map((m) => (
               <button

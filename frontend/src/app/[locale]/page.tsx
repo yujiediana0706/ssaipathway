@@ -60,15 +60,15 @@ export default function Home() {
             </div>
             <Link
               href="/login"
-              className="hidden text-[13.5px] font-medium text-foreground/75 transition-colors hover:text-brand sm:block"
+              className="shrink-0 whitespace-nowrap text-[13.5px] font-medium text-foreground/75 transition-colors hover:text-brand"
             >
               {t("nav.login")}
             </Link>
             <Link
-              href="/onboarding"
+              href="/become-coach"
               className="btn-primary h-9 shrink-0 whitespace-nowrap px-4 text-[13px] sm:px-5"
             >
-              {t("nav.cta")}
+              {t("nav.becomeCoach")}
             </Link>
           </div>
         </div>

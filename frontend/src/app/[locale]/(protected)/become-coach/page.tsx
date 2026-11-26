@@ -9,6 +9,7 @@ import { SearchableSelect } from "@/components/SearchableSelect";
 import { COMPANY_OPTIONS, SCHOOL_OPTIONS } from "@/lib/orgOptions";
 import { CITY_OPTIONS, COUNTRY_OPTIONS } from "@/lib/geoOptions";
 import { PRESET_AVATARS } from "@/lib/presetAvatars";
+import SocialLinksEditor, { type SocialLinkValue } from "@/components/SocialLinksEditor";
 import { track } from "@/lib/analyticsClient";
 import type { CoachDoc } from "@/lib/marketplaceFirestore";
 import { FOCUS_AREAS, focusAreaLabel } from "@/lib/coachFocusAreas";
@@ -52,6 +53,7 @@ interface ApplicationProfile {
   price_package_5?: number | null;
   session_duration_min?: number;
   meeting_link?: string | null;
+  social_links?: SocialLinkValue[];
 }
 
 interface RoleApplicationView {
@@ -100,12 +102,13 @@ const STATUS_TITLES: Record<string, string> = {
 const ROLE_NAMES: Record<string, string> = { peer: "Peer", coach: "Coach" };
 
 /** 学校 / 公司列表：可搜索下拉 + 自定义输入，一条一条添加、删除、排序 */
-function OrgListEditor({ label, values, onChange, options, placeholder }: {
+function OrgListEditor({ label, values, onChange, options, placeholder, required }: {
   label: string;
   values: string[];
   onChange: (v: string[]) => void;
   options: string[];
   placeholder?: string;
+  required?: boolean;
 }) {
   const setAt = (i: number, v: string) => onChange(values.map((x, idx) => (idx === i ? v : x)));
   const remove = (i: number) => onChange(values.filter((_, idx) => idx !== i));
@@ -118,7 +121,7 @@ function OrgListEditor({ label, values, onChange, options, placeholder }: {
   };
   return (
     <div>
-      <label className="mb-1.5 block text-sm font-medium">{label}</label>
+      <label className="mb-1.5 block text-sm font-medium">{label}{required && <span className="ml-0.5 text-red-500">*</span>}</label>
       <div className="space-y-2">
         {values.map((v, i) => (
           <div key={i} className="flex items-center gap-2">
@@ -280,7 +283,10 @@ export default function BecomeCoachPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftMsg, setDraftMsg] = useState("");
   const [error, setError] = useState("");
+  const [missingFields, setMissingFields] = useState<string[]>([]);
   const [myState, setMyState] = useState<MyRoleState | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
 
@@ -305,6 +311,7 @@ export default function BecomeCoachPage() {
   const [otherDocs, setOtherDocs] = useState<CoachDoc[]>([]);
   const [tier, setTier] = useState<"peer" | "mentor">("peer");
   const [verificationDocs, setVerificationDocs] = useState<CoachDoc[]>([]);
+  const [socialLinks, setSocialLinks] = useState<SocialLinkValue[]>([]);
 
   const load = useCallback(async () => {
     const [roleRes, coachRes] = await Promise.all([
@@ -339,6 +346,7 @@ export default function BecomeCoachPage() {
       setOtherDocs(app.materials?.other_docs ?? []);
       setTier(app.requested_role === "coach" ? "mentor" : "peer");
       setVerificationDocs(app.materials?.verification_docs ?? []);
+      setSocialLinks(p.social_links ?? []);
     } else if (c) {
       setDisplayName(c.display_name ?? "");
       setAvatarUrl(c.avatar_url ?? null);
@@ -359,6 +367,7 @@ export default function BecomeCoachPage() {
       setOtherDocs(c.other_docs ?? []);
       setTier(c.tier === "mentor" ? "mentor" : "peer");
       setVerificationDocs(c.verification_docs ?? []);
+      setSocialLinks(c.social_links ?? []);
     } else {
       setDisplayName(profile?.name || user?.displayName || "");
       // 邀请码落地：?role=peer|coach 直接预选身份类型，不让用户自己猜
@@ -391,27 +400,66 @@ export default function BecomeCoachPage() {
     else alert(data.error || t("errors.avatarUploadFailed"));
   }, [t]);
 
+  const cleanSocialLinks = () =>
+    socialLinks.filter((l) => l.platform && l.url.trim());
+
+  /** 核心字段必填校验：一次性列出全部未填项，社交链接保持选填 */
+  const collectMissing = (): string[] => {
+    const miss: string[] = [];
+    if (!displayName.trim()) miss.push(t("basic.displayName"));
+    if (!headline.trim()) miss.push(t("basic.headline"));
+    if (!bio.trim()) miss.push(t("basic.bio"));
+    if (!locationCountry) miss.push(t("basic.locationCountryLabel"));
+    if (!locationCity.trim()) miss.push(t("basic.locationCityLabel"));
+    if (schools.filter((s) => s.trim()).length === 0) miss.push(t("basic.schools"));
+    if (companies.filter((c) => c.trim()).length === 0) miss.push(t("basic.companies"));
+    if (topicTags.length === 0) miss.push(t("basic.topics"));
+    if (focusAreas.length === 0) miss.push(t("basic.focusAreas"));
+    if (educationDocs.length === 0) miss.push(t("docs.educationTitle"));
+    if (workDocs.length === 0) miss.push(t("docs.workTitle"));
+    if (tier === "mentor" && verificationDocs.length === 0) miss.push(t("docs.certTitle"));
+    if (!priceSingle.trim() && !pricePackage5.trim()) miss.push(t("pricing.title"));
+    return miss;
+  };
+
+  const buildBody = (submit: boolean) => ({
+    requested_role: tier === "mentor" ? "coach" : "peer",
+    profile: {
+      display_name: displayName.trim(),
+      avatar_url: avatarUrl,
+      headline: headline.trim(),
+      bio: bio.trim(),
+      location_country: locationCountry,
+      location_city: locationCity.trim(),
+      companies: companies.map((s) => s.trim()).filter(Boolean),
+      schools: schools.map((s) => s.trim()).filter(Boolean),
+      topic_tags: topicTags,
+      focus_areas: focusAreas,
+      price_single: priceSingle.trim() ? Number(priceSingle) : null,
+      price_package_5: pricePackage5.trim() ? Number(pricePackage5) : null,
+      session_duration_min: sessionDuration,
+      meeting_link: meetingLink.trim(),
+      social_links: cleanSocialLinks().map((l) => ({ platform: l.platform, url: l.url.trim() })),
+    },
+    materials: {
+      education_docs: educationDocs,
+      work_docs: workDocs,
+      other_docs: otherDocs,
+      verification_docs: tier === "mentor" ? verificationDocs : [],
+    },
+    submit,
+  });
+
   const submit = async () => {
     setError("");
-    if (!displayName.trim()) return setError(t("errors.displayNameRequired"));
-
-    // 证明材料：只要前面填了相关字段，就必须上传证明
-    if (schools.length > 0 && educationDocs.length === 0) {
-      return setError("你已填写了学历经历，请上传至少 1 份学历证明材料");
+    setDraftMsg("");
+    const missing = collectMissing();
+    if (missing.length > 0) {
+      setMissingFields(missing);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
-    if (companies.length > 0 && workDocs.length === 0) {
-      return setError("你已填写了工作经历，请上传至少 1 份工作证明材料");
-    }
-    if (educationDocs.length === 0) {
-      return setError("请上传至少 1 份学历证明");
-    }
-    if (workDocs.length === 0) {
-      return setError("请上传至少 1 份工作证明");
-    }
-    if (tier === "mentor" && verificationDocs.length === 0) {
-      return setError(t("errors.mentorCertsRequired"));
-    }
-    if (!priceSingle.trim() && !pricePackage5.trim()) return setError(t("errors.priceRequired"));
+    setMissingFields([]);
 
     setSaving(true);
     try {
@@ -419,32 +467,8 @@ export default function BecomeCoachPage() {
       const res = await fetch("/api/roles/application", {
         method: "POST",
         headers: await authHeaders(),
-        body: JSON.stringify({
-          requested_role,
-          // 只提交展示资料与材料；role / verified / status 等字段服务端会直接拒绝
-          profile: {
-            display_name: displayName.trim(),
-            avatar_url: avatarUrl,
-            headline: headline.trim(),
-            bio: bio.trim(),
-            location_country: locationCountry,
-            location_city: locationCity,
-            companies: companies.map((s) => s.trim()).filter(Boolean),
-            schools: schools.map((s) => s.trim()).filter(Boolean),
-            topic_tags: topicTags, focus_areas: focusAreas,
-            price_single: priceSingle.trim() ? Number(priceSingle) : null,
-            price_package_5: pricePackage5.trim() ? Number(pricePackage5) : null,
-            session_duration_min: sessionDuration,
-            meeting_link: meetingLink.trim(),
-          },
-          materials: {
-            education_docs: educationDocs,
-            work_docs: workDocs,
-            other_docs: otherDocs,
-            verification_docs: tier === "mentor" ? verificationDocs : [],
-          },
-          submit: true,
-        }),
+        // 只提交展示资料与材料；role / verified / status 等字段服务端会直接拒绝
+        body: JSON.stringify(buildBody(true)),
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || t("errors.saveFailed")); return; }
@@ -453,6 +477,26 @@ export default function BecomeCoachPage() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** 保存草稿：允许不完整，含已上传材料；服务端会在 24h / 72h 发提醒 */
+  const saveDraft = async () => {
+    setError("");
+    setDraftMsg("");
+    setSavingDraft(true);
+    try {
+      const res = await fetch("/api/roles/application", {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify(buildBody(false)),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || t("errors.saveFailed")); return; }
+      setDraftMsg(t("draft.saved"));
+      await load();
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -492,6 +536,7 @@ export default function BecomeCoachPage() {
   const editingWhilePending = !!app && ["submitted", "under_review"].includes(app.status);
   const rejected = status === "rejected";
   const roleActive = !!myState && myState.role !== "none" && myState.roleStatus === "active";
+  const canSaveDraft = !app || ["draft", "rejected", "withdrawn"].includes(app.status);
 
   return (
     <div className="min-h-screen bg-muted">
@@ -701,13 +746,13 @@ export default function BecomeCoachPage() {
               placeholder={t("basic.displayNamePlaceholder")} />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t("basic.headline")}</label>
+            <label className="mb-1.5 block text-sm font-medium">{t("basic.headline")} <span className="text-red-500">*</span></label>
             <input value={headline} onChange={(e) => setHeadline(e.target.value)}
               className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand"
               placeholder={t("basic.headlinePlaceholder")} />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t("basic.location")}</label>
+            <label className="mb-1.5 block text-sm font-medium">{t("basic.location")} <span className="text-red-500">*</span></label>
             <div className="grid gap-2 sm:grid-cols-2">
               <select value={locationCountry} onChange={(e) => setLocationCountry(e.target.value)}
                 className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand">
@@ -724,17 +769,17 @@ export default function BecomeCoachPage() {
             <p className="mt-1 text-[11px] text-muted-foreground">{t("basic.locationHint")}</p>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t("basic.bio")}</label>
+            <label className="mb-1.5 block text-sm font-medium">{t("basic.bio")} <span className="text-red-500">*</span></label>
             <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={4}
               className="w-full resize-none rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand"
               placeholder={t("basic.bioPlaceholder")} />
           </div>
-          <OrgListEditor label={t("basic.companies")} values={companies} onChange={setCompanies} options={COMPANY_OPTIONS} placeholder={t("basic.companiesPlaceholder")} />
-          <OrgListEditor label={t("basic.schools")} values={schools} onChange={setSchools} options={SCHOOL_OPTIONS} placeholder={t("basic.schoolsPlaceholder")} />
+          <OrgListEditor label={t("basic.companies")} values={companies} onChange={setCompanies} options={COMPANY_OPTIONS} placeholder={t("basic.companiesPlaceholder")} required />
+          <OrgListEditor label={t("basic.schools")} values={schools} onChange={setSchools} options={SCHOOL_OPTIONS} placeholder={t("basic.schoolsPlaceholder")} required />
 
           {/* 可以解决的问题：下拉多选 */}
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t("basic.focusAreas")}</label>
+            <label className="mb-1.5 block text-sm font-medium">{t("basic.focusAreas")} <span className="text-red-500">*</span></label>
             <div className="relative">
               <button
                 type="button"
@@ -785,7 +830,7 @@ export default function BecomeCoachPage() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t("basic.topics")}</label>
+            <label className="mb-1.5 block text-sm font-medium">{t("basic.topics")} <span className="text-red-500">*</span></label>
             <div className="flex flex-wrap gap-2">
               {PRESET_TAGS.map((preset) => {
                 const on = topicTags.includes(preset.value);
@@ -804,11 +849,14 @@ export default function BecomeCoachPage() {
               onChange={(custom) => setTopicTags([...topicTags.filter((tag) => PRESET_TAGS.some((p) => p.value === tag)), ...custom])}
               placeholder={t("basic.customTopicsPlaceholder")} />
           </div>
+
+          {/* 个人网站 / 社交媒体（选填，可多条） */}
+          <SocialLinksEditor value={socialLinks} onChange={setSocialLinks} />
         </section>
 
         {/* 定价 */}
         <section className="mt-4 rounded-2xl border border-border bg-white p-5">
-          <p className="text-sm font-semibold">{t("pricing.title")}<span className="ml-1 text-xs font-normal text-muted-foreground">{t("pricing.hint")}</span></p>
+          <p className="text-sm font-semibold">{t("pricing.title")}<span className="ml-1 text-red-500">*</span><span className="ml-1 text-xs font-normal text-muted-foreground">{t("pricing.hint")}</span></p>
 
           {/* 单次时长：半小时 / 一小时 */}
           <div className="mt-3">
@@ -875,12 +923,25 @@ export default function BecomeCoachPage() {
           )}
         </section>
 
+        {missingFields.length > 0 && (
+          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p className="font-medium">{t("errors.requiredSummary")}</p>
+            <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+              {missingFields.map((f) => <li key={f}>{f}</li>)}
+            </ul>
+          </div>
+        )}
+
         {error && (
           <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>
         )}
 
-        <div className="mt-6 flex items-center gap-3">
-          <button onClick={submit} disabled={saving}
+        {draftMsg && (
+          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{draftMsg}</div>
+        )}
+
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <button onClick={submit} disabled={saving || savingDraft}
             className="rounded-full bg-brand px-8 py-2.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50">
             {saving
               ? t("actions.saving")
@@ -890,6 +951,12 @@ export default function BecomeCoachPage() {
                   ? t("actions.saveAndResubmit")
                   : t("actions.submit")}
           </button>
+          {canSaveDraft && (
+            <button onClick={() => void saveDraft()} disabled={saving || savingDraft}
+              className="rounded-full border border-border bg-white px-6 py-2.5 text-sm text-muted-foreground hover:border-brand hover:text-brand disabled:opacity-50">
+              {savingDraft ? t("draft.saving") : t("draft.save")}
+            </button>
+          )}
           {myState?.role !== "none" && (
             <button onClick={() => router.push("/coach/manage")}
               className="rounded-full border border-border bg-white px-6 py-2.5 text-sm text-muted-foreground hover:border-brand">
@@ -897,6 +964,9 @@ export default function BecomeCoachPage() {
             </button>
           )}
         </div>
+        {canSaveDraft && (
+          <p className="mt-3 text-xs text-muted-foreground">{t("draft.hint")}</p>
+        )}
           </>
         )}
       </main>

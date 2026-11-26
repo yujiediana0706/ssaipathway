@@ -68,16 +68,6 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
           label: t("nav.coachCenter"),
           icon: <Icon d="M4 17V9m5 8V5m5 12v-6m5 6V8" />,
         },
-        // peer / coach 都能自助维护主页资料与可预约时间
-        ...(isCoach || isPeer
-          ? [
-              {
-                href: "/coach/profile",
-                label: t("nav.myProfile"),
-                icon: <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0M16.5 6.5l3 3M19.5 6.5l-3 3" />,
-              },
-            ]
-          : []),
         {
           href: "/resume-optimize",
           label: "简历优化",
@@ -90,6 +80,41 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
         },
       ],
     },
+    // 教练专区：只有已开通 peer / coach 身份的人可见，措辞与学员工作台明确区分
+    ...(isCoach || isPeer
+      ? [
+          {
+            title: t("nav.coachZone"),
+            items: [
+              {
+                href: "/coach/workspace",
+                label: t("nav.coachWorkspace"),
+                icon: <Icon d="M4 5h16v14H4zM8 9h8M8 13h5M8 16h3" />,
+              },
+              {
+                href: "/coach/profile",
+                label: t("nav.coachProfile"),
+                icon: <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0M16.5 6.5l3 3M19.5 6.5l-3 3" />,
+              },
+              {
+                href: "/coach/manage?tab=slots",
+                label: t("nav.coachSlots"),
+                icon: <Icon d="M5 7h14v13H5zM8 4v4m8-4v4M5 11h14" />,
+              },
+              {
+                href: "/coach/manage?tab=earnings",
+                label: t("nav.coachEarnings"),
+                icon: <Icon d="M4 18V7m5 11V4m5 14v-7m5 7V9" />,
+              },
+              {
+                href: "/become-coach",
+                label: t("nav.coachReviewStatus"),
+                icon: <Icon d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3Zm-2.5 9 2 2 4-4" />,
+              },
+            ],
+          },
+        ]
+      : []),
     {
       title: "连接",
       items: [
@@ -167,7 +192,12 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
               </p>
               <div className="flex flex-col gap-0.5">
                 {group.items.map((item) => {
-                  const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+                  const hrefPath = item.href.split("?")[0];
+                  // /coach 是学员的转型工作台，避免与 /coach/* 教练专区同时高亮
+                  const active =
+                    hrefPath === "/coach"
+                      ? pathname === "/coach"
+                      : pathname === hrefPath || pathname?.startsWith(`${hrefPath}/`);
                   return (
                     <Link
                       key={item.href}
@@ -195,7 +225,11 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
       {/* 移动端：横向滚动 */}
       <div className="sticky top-14 z-30 flex w-full min-w-0 gap-2 overflow-x-auto border-b border-border bg-background/90 px-4 py-2 backdrop-blur lg:hidden">
         {groups.flatMap((g) => g.items).map((item) => {
-          const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+          const hrefPath = item.href.split("?")[0];
+          const active =
+            hrefPath === "/coach"
+              ? pathname === "/coach"
+              : pathname === hrefPath || pathname?.startsWith(`${hrefPath}/`);
           return (
             <Link
               key={item.href}

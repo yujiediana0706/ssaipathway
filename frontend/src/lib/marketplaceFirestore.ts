@@ -31,6 +31,12 @@ export interface CoachDoc {
   uploaded_at: string;
 }
 
+/** 个人网站 / 社交媒体链接（选填） */
+export interface CoachSocialLink {
+  platform: string;
+  url: string;
+}
+
 /** 学历 / 工作经历条目（只有审核通过的才会进入 education_entries / work_entries） */
 export interface CoachEntry {
   id: string;
@@ -89,6 +95,8 @@ export interface MarketplaceCoach {
   /** 两节课之间的缓冲时间（分钟），生成/添加档期时会避让已预约时段 */
   buffer_min: number;
   meeting_link: string | null;
+  /** 个人网站 / 社交媒体（LinkedIn / X / 小红书等），选填 */
+  social_links: CoachSocialLink[];
   education_docs: CoachDoc[];
   work_docs: CoachDoc[];
   /** 审核通过的学历条目 */
@@ -268,6 +276,7 @@ function parseCoach(id: string, row: Record<string, unknown>): MarketplaceCoach 
     session_duration_min: Number(row.session_duration_min) === 30 ? 30 : 60,
     buffer_min: normalizeBuffer(row.buffer_min),
     meeting_link: (row.meeting_link as string) ?? null,
+    social_links: (row.social_links as CoachSocialLink[]) ?? [],
     education_docs: (row.education_docs as CoachDoc[]) ?? [],
     work_docs: (row.work_docs as CoachDoc[]) ?? [],
     education_entries: (row.education_entries as CoachEntry[]) ?? [],
@@ -420,6 +429,7 @@ export interface CoachProfileInput {
   /** 预约缓冲（0/5/10/15 分钟） */
   buffer_min?: number;
   meeting_link?: string | null;
+  social_links?: CoachSocialLink[];
   education_docs?: CoachDoc[];
   work_docs?: CoachDoc[];
   education_entries?: CoachEntry[];
@@ -452,6 +462,7 @@ export async function upsertCoachProfile(userId: string, input: CoachProfileInpu
     session_duration_min: input.session_duration_min === 30 ? 30 : 60,
     buffer_min: normalizeBuffer(input.buffer_min ?? existing?.buffer_min),
     meeting_link: input.meeting_link ?? null,
+    social_links: input.social_links ?? existing?.social_links ?? [],
     education_docs: input.education_docs ?? existing?.education_docs ?? [],
     work_docs: input.work_docs ?? existing?.work_docs ?? [],
     education_entries: input.education_entries ?? existing?.education_entries ?? [],

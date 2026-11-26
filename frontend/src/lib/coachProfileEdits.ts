@@ -91,6 +91,7 @@ export const INSTANT_FIELD_LABELS: Record<string, string> = {
   session_duration_min: "单次时长",
   buffer_min: "预约缓冲",
   meeting_link: "会议链接",
+  social_links: "社交链接",
 };
 
 const REVIEW_FIELD_LABELS: Record<string, string> = {
@@ -109,6 +110,23 @@ function db() {
 
 function strArr(v: unknown): string[] {
   return Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim()).filter(Boolean))] : [];
+}
+
+/** 社交链接：选填，最多 10 条；只接受 http(s) 地址 */
+function socialLinks(v: unknown): mp.CoachSocialLink[] {
+  if (!Array.isArray(v)) return [];
+  const out: mp.CoachSocialLink[] = [];
+  for (const item of v.slice(0, 10)) {
+    if (!item || typeof item !== "object") continue;
+    const src = item as Record<string, unknown>;
+    const platform = String(src.platform ?? "").trim().slice(0, 40);
+    let url = String(src.url ?? "").trim().slice(0, 500);
+    if (!platform || !url) continue;
+    if (!/^https?:\/\//i.test(url)) url = `https://${url.replace(/^\/+/, "")}`;
+    if (!/^https?:\/\/[^\s.]+\.[^\s]+/i.test(url)) continue;
+    out.push({ platform, url });
+  }
+  return out;
 }
 
 function docArr(v: unknown, userId: string): mp.CoachDoc[] {
@@ -152,14 +170,24 @@ function diffInstant(
     session_duration_min: number;
     buffer_min: number;
     meeting_link: string | null;
+    social_links: mp.CoachSocialLink[];
   },
 ): ChangedField[] {
   const changes: ChangedField[] = [];
+  const toText = (v: unknown): string => {
+    if (Array.isArray(v)) {
+      return v
+        .map((x) => (typeof x === "string" ? x : String((x as { url?: string })?.url ?? "")))
+        .filter(Boolean)
+        .join("、");
+    }
+    return v == null ? "" : String(v);
+  };
   const push = (field: keyof typeof after) => {
     const b = before[field];
     const a = after[field];
-    const bs = Array.isArray(b) ? b.join("、") : b == null ? "" : String(b);
-    const as = Array.isArray(a) ? a.join("、") : a == null ? "" : String(a);
+    const bs = toText(b);
+    const as = toText(a);
     if (bs !== as) {
       changes.push({ field: String(field), label: INSTANT_FIELD_LABELS[String(field)] ?? String(field), from: bs, to: as });
     }
@@ -241,6 +269,7 @@ export async function applyInstantProfileUpdate(
       ? mp.normalizeBuffer(coach.buffer_min)
       : mp.normalizeBuffer(body.buffer_min),
     meeting_link: body.meeting_link === undefined ? coach.meeting_link : String(body.meeting_link ?? "").trim() || null,
+    social_links: body.social_links === undefined ? (coach.social_links ?? []) : socialLinks(body.social_links),
   };
 
   if (!patch.display_name) throw new RoleError(ERR.MATERIALS_REQUIRED, "请填写展示名称", 400);

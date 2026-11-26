@@ -108,6 +108,81 @@ export async function sendVerificationEmail(
 }
 
 /**
+ * 草稿提醒：申请未提交，按 24h / 72h 各提醒一次
+ * 邮件里带「继续填写」直达链接（中英双语）
+ */
+export async function sendDraftReminderEmail(params: {
+  to: string;
+  displayName: string;
+  role: "peer" | "coach";
+  stage: 24 | 72;
+  continueUrl: string;
+  enUrl: string;
+}): Promise<{ success: boolean; error?: string }> {
+  if (!resend) {
+    console.error("[email] RESEND_API_KEY 未配置");
+    return { success: false, error: "邮件服务暂不可用，请稍后重试" };
+  }
+  const { to, displayName, role, stage, continueUrl, enUrl } = params;
+  const roleLabel = role === "coach" ? "Coach" : "Peer";
+  const subject =
+    stage === 24
+      ? "【Pathway】你的教练申请还没提交 / Finish your coach application"
+      : "【Pathway】资料还在等你补充 / Your coach application is still waiting";
+
+  try {
+    const { error } = await resend.emails.send({
+      from: `${FROM_NAME} <${FROM_EMAIL}>`,
+      to: [to],
+      subject,
+      html: `
+        <div style="max-width: 480px; margin: 0 auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+          <div style="background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 28px 24px; text-align: center; border-radius: 12px 12px 0 0;">
+            <h1 style="color: white; margin: 0; font-size: 20px;">你的 ${roleLabel} 申请草稿已保存</h1>
+            <p style="color: rgba(255,255,255,0.85); margin: 8px 0 0; font-size: 13px;">Your ${roleLabel} application draft is saved</p>
+          </div>
+          <div style="background: #fff; padding: 28px 24px; border-radius: 0 0 12px 12px; border: 1px solid #f1f5f9; border-top: none;">
+            <p style="color: #334155; font-size: 15px; margin: 0 0 10px;">你好，<strong>${displayName || "未来的教练"}</strong></p>
+            <p style="color: #64748b; font-size: 14px; line-height: 1.7; margin: 0 0 20px;">
+              你有一份 ${roleLabel} 申请还没有提交完成。资料和已上传的材料都帮你保存好了，点下面的按钮就能接着填。
+            </p>
+            <a href="${continueUrl}"
+               style="display: block; background: #6366f1; color: white; text-align: center;
+                      padding: 13px 24px; border-radius: 10px; text-decoration: none;
+                      font-size: 15px; font-weight: 500; margin-bottom: 18px;">
+              继续填写 Continue my application
+            </a>
+            <p style="color: #94a3b8; font-size: 12px; margin: 0 0 20px; word-break: break-all; line-height: 1.5;">
+              ${continueUrl}
+            </p>
+            <hr style="border: none; border-top: 1px solid #f1f5f9; margin: 20px 0;" />
+            <p style="color: #334155; font-size: 14px; margin: 0 0 6px;">Hi <strong>${displayName || "future coach"}</strong>,</p>
+            <p style="color: #64748b; font-size: 13px; line-height: 1.7; margin: 0 0 12px;">
+              Your ${roleLabel} application draft is waiting. Everything you entered and uploaded has been saved — click below to pick up where you left off.
+            </p>
+            <p style="color: #94a3b8; font-size: 12px; margin: 0 0 6px;">If the button doesn't work, copy this link:</p>
+            <p style="color: #64748b; font-size: 12px; margin: 0 0 18px; word-break: break-all; line-height: 1.5;">${enUrl}</p>
+            <p style="color: #94a3b8; font-size: 12px; margin: 0;">
+              这不是每日提醒：草稿保存后我们只在 24 小时和 72 小时各提醒一次。提交后不再发送。<br />
+              No daily spam: we remind you at most twice (24h and 72h after saving). We stop once you submit.
+            </p>
+          </div>
+        </div>
+      `,
+      text: `你好 ${displayName || "未来的教练"}，\n\n你的 ${roleLabel} 申请草稿还没有提交，资料和材料都已保存。继续填写：${continueUrl}\n\nHi ${displayName || "future coach"},\n\nYour ${roleLabel} application draft is waiting. Continue here: ${enUrl}\n\n草稿保存后只在 24 小时和 72 小时各提醒一次，提交后不再发送。/ We remind you at most twice (24h and 72h), and stop once you submit.`,
+    });
+    if (error) {
+      console.error("[email] Resend draft reminder error:", JSON.stringify(error));
+      return { success: false, error: "提醒邮件发送失败" };
+    }
+    return { success: true };
+  } catch (err) {
+    console.warn("[email] sendDraftReminderEmail failed:", err);
+    return { success: false, error: "提醒邮件发送失败" };
+  }
+}
+
+/**
  * 发送通用邮件（密码重置等）
  */
 export async function sendEmail(params: {

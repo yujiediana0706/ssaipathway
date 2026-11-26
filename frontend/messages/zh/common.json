@@ -5,14 +5,20 @@
   "retry": "重试",
   "goToLogin": "返回登录页",
   "nav": {
-    "coaches": "教练平台",
+    "coaches": "找教练",
     "coachCenter": "转型工作台",
     "myProfile": "维护我的资料",
     "myBookings": "我的预约",
     "admin": "审核后台",
     "invites": "邀请码",
     "signIn": "登录",
-    "signOut": "登出"
+    "signOut": "登出",
+    "coachZone": "教练专区",
+    "coachWorkspace": "教练工作台",
+    "coachProfile": "资料维护",
+    "coachSlots": "可预约时间",
+    "coachEarnings": "我的收益",
+    "coachReviewStatus": "审核状态"
   },
   "footer": {
     "terms": "服务条款",

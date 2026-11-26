@@ -41,7 +41,9 @@
     "tagInputPlaceholder": "Type and press Enter to add",
     "focusAreas": "What you can help with",
     "focusAreasPlaceholder": "Select all that apply",
-    "focusAreasHint": "Selected areas appear as tags on your coach card so students can quickly tell if you're a fit."
+    "focusAreasHint": "Selected areas appear as tags on your coach card so students can quickly tell if you're a fit.",
+    "locationCountryLabel": "Country / region",
+    "locationCityLabel": "City"
   },
   "focusAreas": {
     "anyTopic": "Any topic",
@@ -106,7 +108,8 @@
     "documentsRequired": "Education and work proof are required. Please upload at least one of each.",
     "priceRequired": "Enter at least one of the single-session price or the 5-session package price",
     "mentorCertsRequired": "Applying as a Coach requires at least 1 professional coaching credential",
-    "saveFailed": "Save failed"
+    "saveFailed": "Save failed",
+    "requiredSummary": "Please complete these required fields:"
   },
   "actions": {
     "saving": "Saving…",
@@ -122,5 +125,30 @@
     "needsInfoFallback": "Please update your materials and resubmit according to the review note.",
     "needsInfoHint": "Update below and resubmit directly; no cooldown required.",
     "manageProfile": "Manage my profile"
+  },
+  "social": {
+    "title": "Personal website / social media",
+    "optional": "Optional, add as many as you like",
+    "platform": "Platform",
+    "urlPlaceholder": "Paste your profile link, e.g. https://www.linkedin.com/in/yourname",
+    "add": "Add a link",
+    "remove": "Remove",
+    "hint": "Coaches outside China can add LinkedIn; Xiaohongshu, X and personal sites are welcome too. Shown on your profile only and not part of the review.",
+    "platforms": {
+      "linkedin": "LinkedIn",
+      "x": "X (Twitter)",
+      "website": "Personal website",
+      "xiaohongshu": "Xiaohongshu (RED)",
+      "weibo": "Weibo",
+      "instagram": "Instagram",
+      "github": "GitHub",
+      "other": "Other"
+    }
+  },
+  "draft": {
+    "save": "Save draft",
+    "saving": "Saving…",
+    "saved": "Draft saved. Your content and uploaded files are kept — come back anytime to continue.",
+    "hint": "Not finished yet? Save a draft. We will email you at 24h and 72h — at most twice, never daily."
   }
 }

@@ -190,5 +190,57 @@
     "closeDayConfirm": "确定关闭 {date} 的全部可预约档期吗？已预约的时段会保留。",
     "closeDayDone": "已关闭 {count} 个档期，已预约时段已保留。",
     "closeDayFailed": "关闭失败，请稍后重试"
+  },
+  "workspace": {
+    "title": "教练工作台",
+    "subtitle": "这里是你接单与经营的专属空间：处理学员请求、维护资料、管理档期和收益。学员的转型工作台是另一个入口。",
+    "openManage": "进入接单管理",
+    "loadFailed": "工作台数据加载失败，请刷新重试",
+    "timeTbd": "时间待定",
+    "viewAll": "查看全部",
+    "notActiveTitle": "你还没有生效中的教练身份",
+    "notActiveDesc": "提交申请并通过审核后，这里会显示你的预约、收益和资料状态。",
+    "notActiveCta": "查看申请状态 / 申请成为教练",
+    "stats": {
+      "pending": "待处理请求",
+      "upcoming": "即将开始",
+      "earnings": "累计收益",
+      "profile": "资料状态",
+      "profileVerified": "已认证",
+      "profilePending": "待完善 / 审核中"
+    },
+    "requests": {
+      "title": "收到的预约请求",
+      "empty": "暂时没有新的请求。有学员预约时会出现在这里。",
+      "concierge": "预约需求",
+      "handle": "去处理"
+    },
+    "upcoming": {
+      "title": "即将开始的预约",
+      "empty": "暂时没有已确认的预约。"
+    },
+    "review": {
+      "title": "身份与资料审核状态",
+      "link": "查看审核进度"
+    },
+    "statusActive": "当前身份：{role}（已生效）",
+    "statusNone": "尚未提交教练申请。",
+    "statusUnknown": "暂时无法获取审核状态。",
+    "appStatus": {
+      "draft": "申请草稿已保存，尚未提交。",
+      "submitted": "申请已提交，等待审核。",
+      "under_review": "申请正在审核中。",
+      "needs_info": "需要补充材料，请按审核意见修改后重新提交。",
+      "approved": "申请已通过，身份已生效。",
+      "rejected": "申请被驳回，可查看原因后重新提交。",
+      "withdrawn": "申请已撤回。"
+    },
+    "quick": {
+      "title": "快捷入口",
+      "profile": "维护资料",
+      "slots": "可预约时间",
+      "earnings": "收益明细",
+      "verify": "认证材料"
+    }
   }
 }

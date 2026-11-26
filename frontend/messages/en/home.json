@@ -7,7 +7,8 @@
       "resume": "Resume",
       "coaches": "Coach Platform",
       "ai": "AI Coach"
-    }
+    },
+    "becomeCoach": "Become a coach"
   },
   "hero": {
     "eyebrow": "A Brighter Next Step",
@@ -62,9 +63,18 @@
       "subtitle": "Every coach on the platform has their identity and materials reviewed. From big tech and startups across product, ops, engineering, design, marketing and HR.",
       "cta": "View all coaches",
       "cards": {
-        "verified": { "title": "Platform-reviewed", "desc": "Coach identity and materials reviewed by the platform" },
-        "pricing": { "title": "Coach-set pricing", "desc": "Each coach sets their own single-session and package prices; the platform handles matching" },
-        "format": { "title": "Flexible format", "desc": "Online 1v1 video, mutually scheduled time" }
+        "verified": {
+          "title": "Platform-reviewed",
+          "desc": "Coach identity and materials reviewed by the platform"
+        },
+        "pricing": {
+          "title": "Coach-set pricing",
+          "desc": "Each coach sets their own single-session and package prices; the platform handles matching"
+        },
+        "format": {
+          "title": "Flexible format",
+          "desc": "Online 1v1 video, mutually scheduled time"
+        }
       }
     },
     "coach": {
@@ -81,9 +91,18 @@
         "xiaobeiGreeting": "Hi! I am Xiaobei 👋 I can help you explore career directions, analyze your strengths, or build an action plan. What would you like to talk about?"
       },
       "trust": [
-        { "title": "Always on", "desc": "24/7 online" },
-        { "title": "Grounded in your input", "desc": "Based on your answers and resume" },
-        { "title": "Warm & human", "desc": "Not just answers — energy to keep going" }
+        {
+          "title": "Always on",
+          "desc": "24/7 online"
+        },
+        {
+          "title": "Grounded in your input",
+          "desc": "Based on your answers and resume"
+        },
+        {
+          "title": "Warm & human",
+          "desc": "Not just answers — energy to keep going"
+        }
       ]
     },
     "cta": {
@@ -91,7 +110,10 @@
       "title": "Start your career exploration.",
       "subtitle": "Diagnose first, then act. Pathway walks with you — from finding direction to taking a solid next step.",
       "button": "Get started",
-      "script": ["A", "Brighter You"]
+      "script": [
+        "A",
+        "Brighter You"
+      ]
     }
   }
 }

@@ -12,6 +12,7 @@ import { track, getAnonId } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
 import type { MarketplaceCoach, CoachSlot, CoachReview } from "@/lib/marketplaceFirestore";
 import { formatLocation } from "@/lib/geoOptions";
+import { socialPlatformLabel } from "@/lib/socialPlatforms";
 import { coachPriceSummary } from "@/lib/pricing";
 
 function fmtSlot(iso: string, locale: string) {
@@ -209,6 +210,22 @@ export default function CoachDetailPage({ params }: { params: Promise<{ id: stri
                 <p className="mt-5 whitespace-pre-wrap border-t border-border pt-4 text-sm leading-7 text-foreground/90">
                   {coach.bio}
                 </p>
+              )}
+
+              {(coach.social_links?.length ?? 0) > 0 && (
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
+                  {coach.social_links.map((link, i) => (
+                    <a
+                      key={`${link.platform}-${i}`}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="rounded-full border border-border px-3 py-1 text-[11px] text-muted-foreground transition-colors hover:border-brand hover:text-brand"
+                    >
+                      {socialPlatformLabel(link.platform, locale)}
+                    </a>
+                  ))}
+                </div>
               )}
 
               {(coach.education_entries.length > 0 ||

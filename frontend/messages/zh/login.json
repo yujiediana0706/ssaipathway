@@ -94,5 +94,12 @@
     "alreadyRegistered": "这个邮箱已经注册过了，请直接登录",
     "invalidCredentials": "邮箱或密码不正确",
     "emailNotConfirmed": "邮箱还未验证，请先去邮箱点击验证链接"
+  },
+  "roles": {
+    "studentTitle": "我是学员",
+    "studentDesc": "登录后进入转型工作台：做诊断、看报告、预约教练。",
+    "coachTitle": "我是教练 / 想成为教练",
+    "coachDesc": "请先从「成为教练」提交申请；审核通过后用同一账号登录，会直接进入教练专区。",
+    "coachLink": "去成为教练 →"
   }
 }

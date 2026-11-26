@@ -190,5 +190,57 @@
     "closeDayConfirm": "Close all available slots on {date}? Booked sessions will be kept.",
     "closeDayDone": "{count} slot(s) closed; booked sessions kept.",
     "closeDayFailed": "Failed to close, please retry"
+  },
+  "workspace": {
+    "title": "Coach workspace",
+    "subtitle": "Your dedicated space for coaching: handle requests, maintain your profile, manage slots and earnings. The student transition hub is a separate entry.",
+    "openManage": "Open booking manager",
+    "loadFailed": "Failed to load your workspace. Please refresh and try again.",
+    "timeTbd": "Time TBD",
+    "viewAll": "View all",
+    "notActiveTitle": "You don't have an active coach role yet",
+    "notActiveDesc": "Once your application is approved, your bookings, earnings and profile status will appear here.",
+    "notActiveCta": "View application status / Apply as a coach",
+    "stats": {
+      "pending": "Pending requests",
+      "upcoming": "Upcoming sessions",
+      "earnings": "Total earnings",
+      "profile": "Profile status",
+      "profileVerified": "Verified",
+      "profilePending": "Incomplete / under review"
+    },
+    "requests": {
+      "title": "Booking requests",
+      "empty": "No new requests yet. New student bookings will appear here.",
+      "concierge": "Request",
+      "handle": "Handle"
+    },
+    "upcoming": {
+      "title": "Upcoming sessions",
+      "empty": "No confirmed sessions yet."
+    },
+    "review": {
+      "title": "Role & profile review status",
+      "link": "View review progress"
+    },
+    "statusActive": "Current role: {role} (active)",
+    "statusNone": "You haven't applied as a coach yet.",
+    "statusUnknown": "Review status is temporarily unavailable.",
+    "appStatus": {
+      "draft": "Application draft saved, not submitted yet.",
+      "submitted": "Application submitted, awaiting review.",
+      "under_review": "Your application is under review.",
+      "needs_info": "More information is needed. Please update and resubmit.",
+      "approved": "Approved — your role is active.",
+      "rejected": "Application rejected. You can review the reason and resubmit.",
+      "withdrawn": "Application withdrawn."
+    },
+    "quick": {
+      "title": "Quick links",
+      "profile": "My profile",
+      "slots": "Available times",
+      "earnings": "Earnings",
+      "verify": "Credentials"
+    }
   }
 }

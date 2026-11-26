@@ -9,6 +9,7 @@ import { SearchableSelect } from "@/components/SearchableSelect";
 import { COMPANY_OPTIONS, SCHOOL_OPTIONS } from "@/lib/orgOptions";
 import { CITY_OPTIONS, COUNTRY_OPTIONS } from "@/lib/geoOptions";
 import { PRESET_AVATARS } from "@/lib/presetAvatars";
+import SocialLinksEditor, { type SocialLinkValue } from "@/components/SocialLinksEditor";
 
 type CoachDoc = { path: string; name: string; uploaded_at: string };
 type Tier = "peer" | "mentor";
@@ -49,6 +50,7 @@ interface Coach {
   session_duration_min: number;
   buffer_min: number;
   meeting_link: string | null;
+  social_links?: SocialLinkValue[];
   tier: Tier;
   verified: boolean;
   verification_status: "none" | "pending" | "approved" | "rejected";
@@ -218,6 +220,7 @@ export default function CoachProfilePage() {
   const [duration, setDuration] = useState(60);
   const [bufferMin, setBufferMin] = useState(0);
   const [meetingLink, setMeetingLink] = useState("");
+  const [socialLinks, setSocialLinks] = useState<SocialLinkValue[]>([]);
 
   // 需复核字段
   const [tier, setTier] = useState<Tier>("peer");
@@ -259,6 +262,7 @@ export default function CoachProfilePage() {
       setDuration(c.session_duration_min === 30 ? 30 : 60);
       setBufferMin(c.buffer_min ?? 0);
       setMeetingLink(c.meeting_link ?? "");
+      setSocialLinks(c.social_links ?? []);
       setTier(c.tier);
       setEducationDocs(c.education_docs ?? []);
       setWorkDocs(c.work_docs ?? []);
@@ -342,6 +346,7 @@ export default function CoachProfilePage() {
           session_duration_min: duration,
           buffer_min: bufferMin,
           meeting_link: meetingLink,
+          social_links: socialLinks.filter((l) => l.platform && l.url.trim()),
         }),
       });
       const data = await res.json();
@@ -535,6 +540,9 @@ export default function CoachProfilePage() {
             <Field label={t("profileEditor.bio")} full>
               <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={4} className="input-primary" />
             </Field>
+            <div className="sm:col-span-2">
+              <SocialLinksEditor value={socialLinks} onChange={setSocialLinks} />
+            </div>
           </div>
 
           <div className="mt-4 rounded-xl border border-border bg-muted/30 p-3">

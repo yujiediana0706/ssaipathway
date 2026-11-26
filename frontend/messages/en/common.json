@@ -5,14 +5,20 @@
   "retry": "Retry",
   "goToLogin": "Back to sign in",
   "nav": {
-    "coaches": "Coaches",
-    "coachCenter": "Coach Hub",
+    "coaches": "Find a coach",
+    "coachCenter": "Transition hub",
     "myProfile": "My profile",
     "myBookings": "My Bookings",
     "admin": "Review",
     "invites": "Invites",
     "signIn": "Sign in",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "coachZone": "Coach zone",
+    "coachWorkspace": "Coach workspace",
+    "coachProfile": "My profile",
+    "coachSlots": "Available times",
+    "coachEarnings": "Earnings",
+    "coachReviewStatus": "Review status"
   },
   "footer": {
     "terms": "Terms of Service",

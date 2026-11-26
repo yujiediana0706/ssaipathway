@@ -34,6 +34,12 @@ export interface DocRef {
   uploaded_at?: string;
 }
 
+/** 个人网站 / 社交媒体链接（选填，可多条） */
+export interface SocialLink {
+  platform: string;
+  url: string;
+}
+
 export interface ApplicationProfile {
   display_name: string;
   avatar_url?: string | null;
@@ -49,6 +55,7 @@ export interface ApplicationProfile {
   price_package_5?: number | null;
   session_duration_min?: number;
   meeting_link?: string | null;
+  social_links?: SocialLink[];
 }
 
 export interface ApplicationMaterials {
@@ -134,6 +141,12 @@ export interface RoleApplication {
   status_history: StatusHistoryEntry[];
   created_at: string;
   updated_at: string;
+  /** 草稿：最近一次保存时间（用于 24h / 72h 提醒） */
+  draft_last_activity_at?: string | null;
+  /** 草稿：首次保存时间 */
+  draft_saved_at?: string | null;
+  draft_reminder_24h_sent_at?: string | null;
+  draft_reminder_72h_sent_at?: string | null;
   // 只读派生字段
   waiting_hours?: number | null;
   handle_minutes?: number | null;
@@ -200,6 +213,10 @@ function parseApp(id: string, row: Record<string, unknown>): RoleApplication {
     status_history: (row.status_history as StatusHistoryEntry[]) ?? [],
     created_at: (row.created_at as string) ?? "",
     updated_at: (row.updated_at as string) ?? "",
+    draft_last_activity_at: (row.draft_last_activity_at as string) ?? null,
+    draft_saved_at: (row.draft_saved_at as string) ?? null,
+    draft_reminder_24h_sent_at: (row.draft_reminder_24h_sent_at as string) ?? null,
+    draft_reminder_72h_sent_at: (row.draft_reminder_72h_sent_at as string) ?? null,
   } as RoleApplication;
   return decorate(app);
 }
@@ -373,6 +390,22 @@ function normalizeMaterials(input: unknown, userId: string): ApplicationMaterial
   };
 }
 
+function normalizeSocialLinks(input: unknown): SocialLink[] {
+  if (!Array.isArray(input)) return [];
+  const out: SocialLink[] = [];
+  for (const item of input.slice(0, 10)) {
+    if (!item || typeof item !== "object") continue;
+    const src = item as Record<string, unknown>;
+    const platform = String(src.platform ?? "").trim().slice(0, 40);
+    let url = String(src.url ?? "").trim().slice(0, 500);
+    if (!platform || !url) continue;
+    if (!/^https?:\/\//i.test(url)) url = `https://${url.replace(/^\/+/, "")}`;
+    if (!/^https?:\/\/[^\s.]+\.[^\s]+/i.test(url)) continue;
+    out.push({ platform, url });
+  }
+  return out;
+}
+
 function normalizeProfile(input: unknown): ApplicationProfile {
   const src = (input ?? {}) as Record<string, unknown>;
   const strArr = (v: unknown): string[] =>
@@ -397,24 +430,33 @@ function normalizeProfile(input: unknown): ApplicationProfile {
     price_package_5: num(src.price_package_5),
     session_duration_min: Number(src.session_duration_min) === 30 ? 30 : 60,
     meeting_link: String(src.meeting_link ?? "").trim() || null,
+    social_links: normalizeSocialLinks(src.social_links),
   };
 }
 
 function assertSubmittable(role: AppRole, profile: ApplicationProfile, materials: ApplicationMaterials): void {
-  if (!profile.display_name) {
-    throw new RoleError(ERR.MATERIALS_REQUIRED, "请填写展示名称", 400);
-  }
-  if (materials.education_docs.length === 0) {
-    throw new RoleError(ERR.MATERIALS_REQUIRED, "请上传至少 1 份学历证明", 400);
-  }
-  if (materials.work_docs.length === 0) {
-    throw new RoleError(ERR.MATERIALS_REQUIRED, "请上传至少 1 份工作证明", 400);
-  }
-  if (role === "coach" && materials.verification_docs.length === 0) {
-    throw new RoleError(ERR.MATERIALS_REQUIRED, "申请 Coach 需上传至少 1 份职业资格证书", 400);
-  }
-  if (profile.price_single == null && profile.price_package_5 == null) {
-    throw new RoleError(ERR.MATERIALS_REQUIRED, "单次价和 5 次套餐价至少填写一项", 400);
+  // 核心字段全部必填；社交链接（social_links）保持选填。
+  // 一次性列出所有未完成项，申请人不用来回试错。
+  const missing: string[] = [];
+  if (!profile.display_name) missing.push("教练昵称");
+  if (!profile.headline) missing.push("一句话标题");
+  if (!profile.bio) missing.push("个人介绍");
+  if (!profile.location_country) missing.push("现居国家/地区");
+  if (!profile.location_city) missing.push("现居城市");
+  if (!(profile.schools ?? []).length) missing.push("毕业院校");
+  if (!(profile.companies ?? []).length) missing.push("过往公司");
+  if (!(profile.topic_tags ?? []).length) missing.push("擅长方向标签");
+  if (!(profile.focus_areas ?? []).length) missing.push("可以帮用户解决的问题");
+  if (materials.education_docs.length === 0) missing.push("学历证明");
+  if (materials.work_docs.length === 0) missing.push("工作证明");
+  if (role === "coach" && materials.verification_docs.length === 0) missing.push("职业资格证书");
+  if (profile.price_single == null && profile.price_package_5 == null) missing.push("单次价或 5 次套餐价");
+  if (missing.length > 0) {
+    throw new RoleError(
+      ERR.MATERIALS_REQUIRED,
+      `以下必填项尚未完成：${missing.join("、")}`,
+      400,
+    );
   }
 }
 
@@ -479,10 +521,17 @@ export async function saveApplication(input: SaveApplicationInput): Promise<Role
     : db().collection(APP_COLLECTION).doc();
 
   const fromStatus: ApplicationStatus = existing?.status ?? "draft";
-  const toStatus: ApplicationStatus = submit ? "submitted" : "draft";
+  // 保存草稿时不能把「审核中 / 待补充」的申请降级成 draft
+  const pendingStatuses: ApplicationStatus[] = ["submitted", "under_review", "needs_info"];
+  const toStatus: ApplicationStatus = submit
+    ? "submitted"
+    : existing && pendingStatuses.includes(fromStatus)
+      ? fromStatus
+      : "draft";
   if (existing && submit && fromStatus !== toStatus) {
     assertApplicationTransition(fromStatus, "submitted");
   }
+  const statusChanged = fromStatus !== toStatus;
 
   const resubmitReason =
     fromStatus === "needs_info"
@@ -510,8 +559,15 @@ export async function saveApplication(input: SaveApplicationInput): Promise<Role
     profile,
     materials,
     updated_at: now,
-    status_history: [...(existing?.status_history ?? []), historyEntry],
+    status_history: statusChanged
+      ? [...(existing?.status_history ?? []), historyEntry]
+      : (existing?.status_history ?? []),
   };
+  if (toStatus === "draft") {
+    // 草稿提醒：从最近一次保存起算 24h / 72h，各发一次
+    payload.draft_last_activity_at = now;
+    payload.draft_saved_at = existing?.draft_saved_at ?? now;
+  }
   if (!existing) {
     payload.created_at = now;
     payload.reason = null;
@@ -536,6 +592,11 @@ export async function saveApplication(input: SaveApplicationInput): Promise<Role
     payload.supplement_reason = null;
     payload.supplement_requested_at = null;
     payload.supplement_requested_by_email = null;
+    // 已提交，草稿提醒不再触发
+    payload.draft_last_activity_at = null;
+    payload.draft_saved_at = null;
+    payload.draft_reminder_24h_sent_at = null;
+    payload.draft_reminder_72h_sent_at = null;
     // 每轮提交都重新跑 AI 首审；先落 pending，后台完成后覆盖
     payload.ai_review = pendingAIReview();
     // 保留上一轮驳回原因供学员查看，重新提交后仍在历史里
@@ -1086,6 +1147,7 @@ export async function decideApplication(input: DecisionInput): Promise<RoleAppli
       price_package_5: p.price_package_5 ?? null,
       session_duration_min: p.session_duration_min === 30 ? 30 : 60,
       meeting_link: p.meeting_link ?? null,
+      social_links: p.social_links ?? [],
       education_docs: app.materials.education_docs,
       work_docs: app.materials.work_docs,
       other_docs: app.materials.other_docs,
