@@ -5,6 +5,8 @@ import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/routing";
 import { useAuth } from "@/lib/auth";
 import { authHeaders } from "@/lib/firebase";
+import { SearchableSelect } from "@/components/SearchableSelect";
+import { COMPANY_OPTIONS, SCHOOL_OPTIONS } from "@/lib/orgOptions";
 import { track } from "@/lib/analyticsClient";
 import type { CoachDoc } from "@/lib/marketplaceFirestore";
 import { FOCUS_AREAS, focusAreaLabel } from "@/lib/coachFocusAreas";
@@ -92,6 +94,52 @@ const STATUS_TITLES: Record<string, string> = {
 };
 
 const ROLE_NAMES: Record<string, string> = { peer: "Peer", coach: "Coach" };
+
+/** 学校 / 公司列表：可搜索下拉 + 自定义输入，一条一条添加、删除、排序 */
+function OrgListEditor({ label, values, onChange, options, placeholder }: {
+  label: string;
+  values: string[];
+  onChange: (v: string[]) => void;
+  options: string[];
+  placeholder?: string;
+}) {
+  const setAt = (i: number, v: string) => onChange(values.map((x, idx) => (idx === i ? v : x)));
+  const remove = (i: number) => onChange(values.filter((_, idx) => idx !== i));
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= values.length) return;
+    const next = [...values];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  return (
+    <div>
+      <label className="mb-1.5 block text-sm font-medium">{label}</label>
+      <div className="space-y-2">
+        {values.map((v, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <SearchableSelect
+              value={v}
+              onChange={(next) => setAt(i, next)}
+              options={options}
+              placeholder={placeholder}
+              className="w-full rounded-xl border border-border px-3.5 py-2 text-sm outline-none focus:border-brand"
+            />
+            <button type="button" onClick={() => move(i, -1)} disabled={i === 0}
+              className="text-xs text-muted-foreground disabled:opacity-30">↑</button>
+            <button type="button" onClick={() => move(i, 1)} disabled={i === values.length - 1}
+              className="text-xs text-muted-foreground disabled:opacity-30">↓</button>
+            <button type="button" onClick={() => remove(i)} className="text-xs text-muted-foreground hover:text-rose-500">×</button>
+          </div>
+        ))}
+      </div>
+      <button type="button" onClick={() => onChange([...values, ""])}
+        className="mt-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:border-brand hover:text-brand">
+        + {label}
+      </button>
+    </div>
+  );
+}
 
 function TagInput({ label, values, onChange, placeholder }: {
   label: string; values: string[]; onChange: (v: string[]) => void; placeholder?: string;
@@ -369,7 +417,9 @@ export default function BecomeCoachPage() {
             avatar_url: avatarUrl,
             headline: headline.trim(),
             bio: bio.trim(),
-            companies, schools, topic_tags: topicTags, focus_areas: focusAreas,
+            companies: companies.map((s) => s.trim()).filter(Boolean),
+            schools: schools.map((s) => s.trim()).filter(Boolean),
+            topic_tags: topicTags, focus_areas: focusAreas,
             price_single: priceSingle.trim() ? Number(priceSingle) : null,
             price_package_5: pricePackage5.trim() ? Number(pricePackage5) : null,
             session_duration_min: sessionDuration,
@@ -634,8 +684,8 @@ export default function BecomeCoachPage() {
               className="w-full resize-none rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand"
               placeholder={t("basic.bioPlaceholder")} />
           </div>
-          <TagInput label={t("basic.companies")} values={companies} onChange={setCompanies} placeholder={t("basic.companiesPlaceholder")} />
-          <TagInput label={t("basic.schools")} values={schools} onChange={setSchools} placeholder={t("basic.schoolsPlaceholder")} />
+          <OrgListEditor label={t("basic.companies")} values={companies} onChange={setCompanies} options={COMPANY_OPTIONS} placeholder={t("basic.companiesPlaceholder")} />
+          <OrgListEditor label={t("basic.schools")} values={schools} onChange={setSchools} options={SCHOOL_OPTIONS} placeholder={t("basic.schoolsPlaceholder")} />
 
           {/* 可以解决的问题：下拉多选 */}
           <div>

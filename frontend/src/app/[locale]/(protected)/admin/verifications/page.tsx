@@ -58,10 +58,26 @@ interface ChangeRequest {
   id: string;
   user_email: string;
   user_name: string;
-  status: "pending" | "approved" | "rejected";
+  status: "pending" | "approved" | "rejected" | "partial";
   current_tier: "peer" | "mentor";
   requested_tier: "peer" | "mentor";
   changes: { field: string; label: string; from: string; to: string }[];
+  entry_changes?: {
+    id: string;
+    kind: "education" | "work";
+    action: "create" | "update" | "delete";
+    entry: {
+      id: string;
+      school?: string;
+      major?: string;
+      company?: string;
+      role?: string;
+      start?: string;
+      end?: string;
+      note?: string;
+    };
+  }[];
+  entry_decisions?: Record<string, { action: "approve" | "reject"; reason: string | null }>;
   requested_at: string;
   reason: string | null;
 }
@@ -250,6 +266,43 @@ export default function AdminVerificationsPage() {
         return;
       }
       setMsg(action === "approve" ? "已通过资料变更，展示资料已更新。" : "已驳回资料变更，原资料保持不变。");
+      await load();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const decideEntry = async (
+    req: ChangeRequest,
+    entryId: string,
+    action: "approve" | "reject",
+    label: string,
+  ) => {
+    const reason = window.prompt(
+      action === "approve"
+        ? `确认通过该条目（${label}），请填写原因（必填）：`
+        : `驳回该条目（${label}），请填写驳回理由（必填）：`,
+    );
+    if (!reason || !reason.trim()) return;
+    setBusyId(`${req.id}:${entryId}`);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/admin/coach-changes", {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({
+          requestId: req.id,
+          action: action === "approve" ? "approve_entry" : "reject_entry",
+          entryId,
+          reason: reason.trim(),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setMsg(d.error || "操作失败");
+        return;
+      }
+      setMsg(action === "approve" ? "条目已通过，个人主页已更新。" : "条目已驳回，申请人可修改后重新提交。");
       await load();
     } finally {
       setBusyId(null);
@@ -530,12 +583,12 @@ export default function AdminVerificationsPage() {
                         className={`rounded-full px-2 py-0.5 text-[11px] ${
                           req.status === "pending"
                             ? "bg-amber-50 text-amber-700"
-                            : req.status === "approved"
+                            : req.status === "approved" || req.status === "partial"
                               ? "bg-emerald-50 text-emerald-700"
                               : "bg-rose-50 text-rose-700"
                         }`}
                       >
-                        {req.status === "pending" ? "待复核" : req.status === "approved" ? "已通过" : "已驳回"}
+                        {req.status === "pending" ? "待复核" : req.status === "partial" ? "部分通过" : req.status === "approved" ? "已通过" : "已驳回"}
                       </span>
                     </h2>
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -543,7 +596,8 @@ export default function AdminVerificationsPage() {
                       {req.current_tier === "mentor" ? "Coach" : "Peer"} → {req.requested_tier === "mentor" ? "Coach" : "Peer"}
                     </p>
                   </div>
-                  {req.status === "pending" && (
+                  {req.status === "pending" &&
+                    !(req.entry_changes ?? []).some((e) => !req.entry_decisions?.[e.id]) && (
                     <div className="flex gap-2">
                       <button
                         disabled={busyId === req.id}
@@ -569,6 +623,67 @@ export default function AdminVerificationsPage() {
                     </li>
                   ))}
                 </ul>
+
+                {(req.entry_changes ?? []).length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-[11px] font-medium text-muted-foreground">学历 / 工作经历（逐条审核）</p>
+                    {(req.entry_changes ?? []).map((item) => {
+                      const decision = req.entry_decisions?.[item.id];
+                      const head = item.kind === "education"
+                        ? [item.entry.school, item.entry.major].filter(Boolean).join(" · ")
+                        : [item.entry.company, item.entry.role].filter(Boolean).join(" · ");
+                      const period = [item.entry.start, item.entry.end || "至今"].filter(Boolean).join(" – ");
+                      const actionText = item.action === "create" ? "新增" : item.action === "update" ? "修改" : "删除";
+                      const label = `${head}${period ? `（${period}）` : ""}`;
+                      return (
+                        <div key={item.id} className="rounded-xl border border-border bg-muted/20 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs text-foreground">
+                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-muted-foreground">
+                                {item.kind === "education" ? "学历" : "工作"} · {actionText}
+                              </span>
+                              <span className="ml-2 font-medium">{label}</span>
+                            </p>
+                            {decision ? (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                                  decision.action === "approve"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-rose-50 text-rose-700"
+                                }`}
+                              >
+                                {decision.action === "approve" ? "已通过" : "已驳回"}
+                              </span>
+                            ) : (
+                              <div className="flex gap-2">
+                                <button
+                                  disabled={busyId === `${req.id}:${item.id}`}
+                                  onClick={() => void decideEntry(req, item.id, "approve", label)}
+                                  className="rounded-full bg-brand px-3 py-1 text-[11px] font-medium text-white hover:bg-brand-hover disabled:opacity-50"
+                                >
+                                  通过
+                                </button>
+                                <button
+                                  disabled={busyId === `${req.id}:${item.id}`}
+                                  onClick={() => void decideEntry(req, item.id, "reject", label)}
+                                  className="rounded-full border border-border px-3 py-1 text-[11px] text-muted-foreground hover:border-rose-300 hover:text-rose-600 disabled:opacity-50"
+                                >
+                                  驳回
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          {item.entry.note && (
+                            <p className="mt-1 text-[11px] text-muted-foreground">{item.entry.note}</p>
+                          )}
+                          {decision?.reason && (
+                            <p className="mt-1 text-[11px] text-rose-600">理由：{decision.reason}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 {req.reason && <p className="mt-2 text-xs text-rose-600">审核意见：{req.reason}</p>}
               </article>
             ))}

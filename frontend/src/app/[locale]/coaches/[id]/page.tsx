@@ -204,28 +204,77 @@ export default function CoachDetailPage({ params }: { params: Promise<{ id: stri
                 </p>
               )}
 
-              {(coach.companies.length > 0 || coach.schools.length > 0) && (
+              {(coach.education_entries.length > 0 ||
+                coach.work_entries.length > 0 ||
+                coach.companies.length > 0 ||
+                coach.schools.length > 0) && (
                 <div className="mt-5 grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2">
-                  {coach.companies.length > 0 && (
-                    <div>
-                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t("profile.companies")}</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {coach.companies.map((c) => (
-                          <span key={c} className="rounded-lg bg-muted px-2.5 py-1 text-xs text-foreground/80">{c}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {coach.schools.length > 0 && (
-                    <div>
-                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t("profile.schools")}</p>
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t("profile.schools")}</p>
+                    {coach.education_entries.length > 0 ? (
+                      <>
+                        <ul className="mt-2 space-y-1.5 text-xs text-foreground/80">
+                          {coach.education_entries.map((e) => (
+                            <li key={e.id}>
+                              <span className="font-medium">{[e.school, e.major].filter(Boolean).join(" · ")}</span>
+                              {(e.start || e.end) && (
+                                <span className="text-muted-foreground">　{[e.start, e.end || "至今"].filter(Boolean).join(" – ")}</span>
+                              )}
+                              {e.note && <span className="block text-[11px] text-muted-foreground">{e.note}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                        {coach.schools.filter((s) => !coach.education_entries.some((e) => e.school === s)).length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {coach.schools
+                              .filter((s) => !coach.education_entries.some((e) => e.school === s))
+                              .map((s) => (
+                                <span key={s} className="rounded-lg bg-muted px-2.5 py-1 text-xs text-foreground/80">{s}</span>
+                              ))}
+                          </div>
+                        )}
+                      </>
+                    ) : (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {coach.schools.map((s) => (
                           <span key={s} className="rounded-lg bg-muted px-2.5 py-1 text-xs text-foreground/80">{s}</span>
                         ))}
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t("profile.companies")}</p>
+                    {coach.work_entries.length > 0 ? (
+                      <>
+                        <ul className="mt-2 space-y-1.5 text-xs text-foreground/80">
+                          {coach.work_entries.map((e) => (
+                            <li key={e.id}>
+                              <span className="font-medium">{[e.company, e.role].filter(Boolean).join(" · ")}</span>
+                              {(e.start || e.end) && (
+                                <span className="text-muted-foreground">　{[e.start, e.end || "至今"].filter(Boolean).join(" – ")}</span>
+                              )}
+                              {e.note && <span className="block text-[11px] text-muted-foreground">{e.note}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                        {coach.companies.filter((c) => !coach.work_entries.some((e) => e.company === c)).length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {coach.companies
+                              .filter((c) => !coach.work_entries.some((e) => e.company === c))
+                              .map((c) => (
+                                <span key={c} className="rounded-lg bg-muted px-2.5 py-1 text-xs text-foreground/80">{c}</span>
+                              ))}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {coach.companies.map((c) => (
+                          <span key={c} className="rounded-lg bg-muted px-2.5 py-1 text-xs text-foreground/80">{c}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

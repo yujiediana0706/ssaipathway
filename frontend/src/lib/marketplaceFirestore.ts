@@ -31,6 +31,29 @@ export interface CoachDoc {
   uploaded_at: string;
 }
 
+/** 学历 / 工作经历条目（只有审核通过的才会进入 education_entries / work_entries） */
+export interface CoachEntry {
+  id: string;
+  kind: "education" | "work";
+  school?: string;
+  major?: string;
+  company?: string;
+  role?: string;
+  /** YYYY-MM */
+  start?: string;
+  /** YYYY-MM，空表示至今 */
+  end?: string;
+  note?: string;
+}
+
+export interface CoachEntryRejection {
+  id: string;
+  kind: "education" | "work";
+  entry: CoachEntry;
+  reason: string;
+  at: string;
+}
+
 export type CoachTier = 'peer' | 'mentor';
 export type InterviewStatus = 'none' | 'pending' | 'passed' | 'failed';
 
@@ -65,6 +88,12 @@ export interface MarketplaceCoach {
   meeting_link: string | null;
   education_docs: CoachDoc[];
   work_docs: CoachDoc[];
+  /** 审核通过的学历条目 */
+  education_entries: CoachEntry[];
+  /** 审核通过的工作经历条目 */
+  work_entries: CoachEntry[];
+  /** 被驳回的条目及原因，供申请人修改后重新提交 */
+  review_rejections: CoachEntryRejection[];
   other_docs: CoachDoc[];
   verification_docs: CoachDoc[];
   verification_status: 'none' | 'pending' | 'approved' | 'rejected';
@@ -183,6 +212,8 @@ function buildCoachSearchText(c: {
   schools?: string[];
   topic_tags?: string[];
   focus_areas?: string[];
+  education_entries?: CoachEntry[];
+  work_entries?: CoachEntry[];
 }): string {
   const parts: string[] = [];
   if (c.display_name) parts.push(c.display_name);
@@ -192,6 +223,12 @@ function buildCoachSearchText(c: {
   if (c.schools?.length) parts.push(c.schools.join(" | "));
   if (c.topic_tags?.length) parts.push(c.topic_tags.join(" | "));
   if (c.focus_areas?.length) parts.push(c.focus_areas.join(" | "));
+  for (const e of c.education_entries ?? []) {
+    parts.push([e.school, e.major, e.note].filter(Boolean).join(" "));
+  }
+  for (const e of c.work_entries ?? []) {
+    parts.push([e.company, e.role, e.note].filter(Boolean).join(" "));
+  }
   return parts.filter(Boolean).join("\n").trim();
 }
 
@@ -220,6 +257,9 @@ function parseCoach(id: string, row: Record<string, unknown>): MarketplaceCoach 
     meeting_link: (row.meeting_link as string) ?? null,
     education_docs: (row.education_docs as CoachDoc[]) ?? [],
     work_docs: (row.work_docs as CoachDoc[]) ?? [],
+    education_entries: (row.education_entries as CoachEntry[]) ?? [],
+    work_entries: (row.work_entries as CoachEntry[]) ?? [],
+    review_rejections: (row.review_rejections as CoachEntryRejection[]) ?? [],
     other_docs: (row.other_docs as CoachDoc[]) ?? [],
     verification_docs: (row.verification_docs as CoachDoc[]) ?? [],
     verification_status: row.verification_status as MarketplaceCoach['verification_status'],
@@ -357,6 +397,9 @@ export interface CoachProfileInput {
   meeting_link?: string | null;
   education_docs?: CoachDoc[];
   work_docs?: CoachDoc[];
+  education_entries?: CoachEntry[];
+  work_entries?: CoachEntry[];
+  review_rejections?: CoachEntryRejection[];
   other_docs?: CoachDoc[];
   /** mentor 职业资格证书；传入时写回档案 */
   verification_docs?: CoachDoc[];
@@ -382,8 +425,11 @@ export async function upsertCoachProfile(userId: string, input: CoachProfileInpu
     session_duration_min: input.session_duration_min === 30 ? 30 : 60,
     buffer_min: normalizeBuffer(input.buffer_min ?? existing?.buffer_min),
     meeting_link: input.meeting_link ?? null,
-    education_docs: input.education_docs ?? [],
-    work_docs: input.work_docs ?? [],
+    education_docs: input.education_docs ?? existing?.education_docs ?? [],
+    work_docs: input.work_docs ?? existing?.work_docs ?? [],
+    education_entries: input.education_entries ?? existing?.education_entries ?? [],
+    work_entries: input.work_entries ?? existing?.work_entries ?? [],
+    review_rejections: input.review_rejections ?? existing?.review_rejections ?? [],
     other_docs: input.other_docs ?? [],
     search_text,
     updated_at: now(),

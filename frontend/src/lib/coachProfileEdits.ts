@@ -1,7 +1,7 @@
 // ============================================================
 // 教练资料自助维护
-// - 即时生效：昵称/头像/简介/标签/经历/价格/会议链接（直接写展示字段）
-// - 需重新审核：学历/工作/资质材料、Role 类型（写入变更申请，管理员复核）
+// - 即时生效：昵称/头像/简介/话题标签/价格时长/可预约时间/会议链接
+// - 需重新审核：学历、工作经历（逐条审核）、资质材料、Role 类型
 // - 服务端字段（role / verified / verification_status / status 等）一律拒绝
 // ============================================================
 import { getAdminDb } from "./firebaseAdmin";
@@ -38,13 +38,28 @@ export interface ProfileChangeLog {
   reason?: string | null;
 }
 
+export interface EntryChange {
+  id: string;
+  kind: "education" | "work";
+  action: "create" | "update" | "delete";
+  entry: mp.CoachEntry;
+  previous: mp.CoachEntry | null;
+}
+
+export interface EntryDecision {
+  action: "approve" | "reject";
+  reason: string | null;
+  at: string;
+  by_email: string;
+}
+
 export interface CoachChangeRequest {
   id: string;
   coach_id: string;
   user_id: string;
   user_email: string;
   user_name: string;
-  status: "pending" | "approved" | "rejected";
+  status: "pending" | "approved" | "rejected" | "partial";
   current_tier: "peer" | "mentor";
   requested_tier: "peer" | "mentor";
   education_docs: mp.CoachDoc[];
@@ -52,6 +67,10 @@ export interface CoachChangeRequest {
   other_docs: mp.CoachDoc[];
   verification_docs: mp.CoachDoc[];
   changes: ChangedField[];
+  /** 逐条提交的学历 / 工作经历变更 */
+  entry_changes: EntryChange[];
+  /** 逐条审核结果，key 为 EntryChange.id */
+  entry_decisions: Record<string, EntryDecision>;
   requested_at: string;
   reviewed_at: string | null;
   reviewed_by_email: string | null;
@@ -63,8 +82,6 @@ export const INSTANT_FIELD_LABELS: Record<string, string> = {
   avatar_url: "头像",
   headline: "一句话介绍",
   bio: "个人简介",
-  companies: "过往公司",
-  schools: "毕业院校",
   topic_tags: "擅长标签",
   focus_areas: "可解决的问题",
   price_single: "单次价格",
@@ -124,8 +141,6 @@ function diffInstant(
     avatar_url: string | null;
     headline: string | null;
     bio: string | null;
-    companies: string[];
-    schools: string[];
     topic_tags: string[];
     focus_areas: string[];
     price_single: number | null;
@@ -193,13 +208,22 @@ export async function applyInstantProfileUpdate(
   const coach = await mp.getCoachByUserId(user.id);
   if (!coach) throw new RoleError(ERR.NOT_FOUND, "接单档案不存在", 404);
 
+  // 学历 / 工作经历不能即时写入，必须走审核（服务端强制拦截）
+  const reviewOnlyKeys = ["schools", "companies", "education_entries", "work_entries"];
+  const blocked = reviewOnlyKeys.filter((k) => body[k] !== undefined);
+  if (blocked.length > 0) {
+    throw new RoleError(
+      "E_REVIEW_REQUIRED",
+      "学历与工作经历需要提交审核，不能在即时保存中修改",
+      400,
+    );
+  }
+
   const patch = {
     display_name: String(body.display_name ?? coach.display_name).trim().slice(0, 60),
     avatar_url: (body.avatar_url === undefined ? coach.avatar_url : (body.avatar_url as string | null)) || null,
     headline: (body.headline === undefined ? coach.headline : String(body.headline ?? "").trim()) || null,
     bio: (body.bio === undefined ? coach.bio : String(body.bio ?? "").trim()) || null,
-    companies: body.companies === undefined ? coach.companies : strArr(body.companies),
-    schools: body.schools === undefined ? coach.schools : strArr(body.schools),
     topic_tags: body.topic_tags === undefined ? coach.topic_tags : strArr(body.topic_tags),
     focus_areas: body.focus_areas === undefined ? coach.focus_areas : strArr(body.focus_areas),
     price_single: body.price_single === undefined ? coach.price_single : price(body.price_single),
@@ -229,8 +253,14 @@ export async function applyInstantProfileUpdate(
   const changes = diffInstant(coach, patch);
   const updated = await mp.upsertCoachProfile(user.id, {
     ...patch,
+    // 旧的毕业院校 / 公司字段只读保留，避免历史展示丢失
+    companies: coach.companies,
+    schools: coach.schools,
     education_docs: coach.education_docs,
     work_docs: coach.work_docs,
+    education_entries: coach.education_entries,
+    work_entries: coach.work_entries,
+    review_rejections: coach.review_rejections,
     other_docs: coach.other_docs,
     verification_docs: coach.verification_docs,
     tier: coach.tier,
@@ -259,6 +289,71 @@ export async function applyInstantProfileUpdate(
 }
 
 // ─── 变更申请（需重新审核） ────────────────────────────────────
+function summarizeEntry(e: mp.CoachEntry | null | undefined): string {
+  if (!e) return "";
+  const head = e.kind === "education"
+    ? [e.school, e.major].filter(Boolean).join(" · ")
+    : [e.company, e.role].filter(Boolean).join(" · ");
+  const period = [e.start, e.end || "至今"].filter(Boolean).join(" – ");
+  return [head, period].filter(Boolean).join("，");
+}
+
+/** 校验并规范化逐条提交的学历 / 工作经历变更 */
+function parseEntryChanges(raw: unknown, coach: mp.MarketplaceCoach): EntryChange[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const out: EntryChange[] = [];
+  const allowedKinds = new Set(["education", "work"]);
+  for (const item of raw.slice(0, 30)) {
+    if (!item || typeof item !== "object") continue;
+    const v = item as Record<string, unknown>;
+    const kind = String(v.kind ?? "");
+    if (!allowedKinds.has(kind)) {
+      throw new RoleError("E_BAD_REQUEST", "经历类型不合法", 400);
+    }
+    const action = ["create", "update", "delete"].includes(String(v.action))
+      ? (String(v.action) as EntryChange["action"])
+      : "create";
+    const rawEntry = (v.entry ?? {}) as Record<string, unknown>;
+    const entryId = String(rawEntry.id ?? v.entry_id ?? v.id ?? "");
+    if (!entryId) throw new RoleError("E_BAD_REQUEST", "经历条目缺少 id", 400);
+    const isEdu = kind === "education";
+    const entry: mp.CoachEntry = {
+      id: entryId,
+      kind: kind as "education" | "work",
+      school: isEdu ? String(rawEntry.school ?? "").trim().slice(0, 80) || undefined : undefined,
+      major: isEdu ? String(rawEntry.major ?? "").trim().slice(0, 80) || undefined : undefined,
+      company: !isEdu ? String(rawEntry.company ?? "").trim().slice(0, 80) || undefined : undefined,
+      role: !isEdu ? String(rawEntry.role ?? "").trim().slice(0, 80) || undefined : undefined,
+      start: /^\d{4}-\d{2}$/.test(String(rawEntry.start ?? "")) ? String(rawEntry.start) : undefined,
+      end: /^\d{4}-\d{2}$/.test(String(rawEntry.end ?? "")) ? String(rawEntry.end) : undefined,
+      note: String(rawEntry.note ?? "").trim().slice(0, 300) || undefined,
+    };
+    if (action !== "delete") {
+      if (isEdu && !entry.school) throw new RoleError(ERR.MATERIALS_REQUIRED, "请填写学校名称", 400);
+      if (!isEdu && !entry.company) throw new RoleError(ERR.MATERIALS_REQUIRED, "请填写公司名称", 400);
+      if (!entry.start) throw new RoleError(ERR.MATERIALS_REQUIRED, "请填写开始时间（YYYY-MM）", 400);
+    }
+    const pool = isEdu ? coach.education_entries : coach.work_entries;
+    const previous = pool.find((e) => e.id === entryId) ?? null;
+    if (action !== "create" && !previous) {
+      throw new RoleError(ERR.NOT_FOUND, "要修改的经历不存在", 404);
+    }
+    // Firestore 不接受 undefined：清掉不适用的字段
+    const cleanEntry = { ...entry } as Record<string, unknown>;
+    for (const key of Object.keys(cleanEntry)) {
+      if (cleanEntry[key] === undefined) delete cleanEntry[key];
+    }
+    out.push({
+      id: entryId,
+      kind: kind as "education" | "work",
+      action,
+      entry: cleanEntry as unknown as mp.CoachEntry,
+      previous,
+    });
+  }
+  return out;
+}
+
 export async function createCoachChangeRequest(
   user: AuditActor & { name?: string },
   body: Record<string, unknown>,
@@ -268,14 +363,21 @@ export async function createCoachChangeRequest(
   if (!coach) throw new RoleError(ERR.NOT_FOUND, "接单档案不存在", 404);
 
   const requestedTier: "peer" | "mentor" = body.tier === "mentor" || body.tier === "coach" ? "mentor" : "peer";
-  const education = docArr(body.education_docs, user.id);
-  const work = docArr(body.work_docs, user.id);
-  const other = docArr(body.other_docs, user.id);
-  const verification = docArr(body.verification_docs, user.id);
+  // 未提交材料时沿用已有材料，避免把「没传」误判为「删除」
+  const education = body.education_docs === undefined ? coach.education_docs : docArr(body.education_docs, user.id);
+  const work = body.work_docs === undefined ? coach.work_docs : docArr(body.work_docs, user.id);
+  const other = body.other_docs === undefined ? coach.other_docs : docArr(body.other_docs, user.id);
+  const verification = body.verification_docs === undefined ? coach.verification_docs : docArr(body.verification_docs, user.id);
+  const entryChanges = parseEntryChanges(body.entry_changes, coach);
 
-  if (education.length === 0) throw new RoleError(ERR.MATERIALS_REQUIRED, "请上传至少 1 份学历证明", 400);
-  if (work.length === 0) throw new RoleError(ERR.MATERIALS_REQUIRED, "请上传至少 1 份工作证明", 400);
-  if (requestedTier === "mentor" && verification.length === 0) {
+  // 材料：已有材料可沿用；首次提交（档案里没有）仍需至少 1 份
+  if (coach.education_docs.length === 0 && education.length === 0) {
+    throw new RoleError(ERR.MATERIALS_REQUIRED, "请上传至少 1 份学历证明", 400);
+  }
+  if (coach.work_docs.length === 0 && work.length === 0) {
+    throw new RoleError(ERR.MATERIALS_REQUIRED, "请上传至少 1 份工作证明", 400);
+  }
+  if (requestedTier === "mentor" && coach.tier !== "mentor" && verification.length === 0) {
     throw new RoleError(ERR.MATERIALS_REQUIRED, "切换为 Coach 需至少 1 份职业资格证书", 400);
   }
 
@@ -298,6 +400,21 @@ export async function createCoachChangeRequest(
   cmpDocs("other_docs", REVIEW_FIELD_LABELS.other_docs, coach.other_docs, other);
   cmpDocs("verification_docs", REVIEW_FIELD_LABELS.verification_docs, coach.verification_docs, verification);
 
+  // 学历 / 工作经历逐条进入审核
+  for (const item of entryChanges) {
+    const label = `${item.kind === "education" ? "学历" : "工作"}经历`;
+    const actionText = item.action === "create" ? "新增" : item.action === "update" ? "修改" : "删除";
+    const summary = item.kind === "education"
+      ? `${item.entry.school ?? ""} ${item.entry.major ?? ""}`.trim()
+      : `${item.entry.company ?? ""} ${item.entry.role ?? ""}`.trim();
+    changes.push({
+      field: `${item.kind}_entry_${item.id}`,
+      label: `${label}（${actionText}）`,
+      from: item.action === "create" ? "" : summarizeEntry(item.previous),
+      to: item.action === "delete" ? "" : summary,
+    });
+  }
+
   if (changes.length === 0) {
     throw new RoleError("E_NO_CHANGES", "资料没有任何变更，无需提交审核", 400);
   }
@@ -309,6 +426,17 @@ export async function createCoachChangeRequest(
     .limit(50)
     .get();
   const pendingDoc = existing.docs.find((d) => d.data().status === "pending");
+  const pendingData = (pendingDoc?.data() ?? null) as Partial<CoachChangeRequest> | null;
+
+  // 与待审申请合并：逐条条目按 id 去重，后提交的覆盖先提交的
+  const entryMap = new Map<string, EntryChange>();
+  for (const item of pendingData?.entry_changes ?? []) entryMap.set(item.id, item);
+  for (const item of entryChanges) entryMap.set(item.id, item);
+  const mergedEntryChanges = [...entryMap.values()];
+  const changeMap = new Map<string, ChangedField>();
+  for (const c of pendingData?.changes ?? []) changeMap.set(`${c.field}|${c.to}`, c);
+  for (const c of changes) changeMap.set(`${c.field}|${c.to}`, c);
+  const mergedChanges = [...changeMap.values()];
 
   const payload = {
     coach_id: coach.id,
@@ -322,7 +450,9 @@ export async function createCoachChangeRequest(
     work_docs: work,
     other_docs: other,
     verification_docs: verification,
-    changes,
+    changes: mergedChanges,
+    entry_changes: mergedEntryChanges,
+    entry_decisions: pendingData?.entry_decisions ?? {},
     requested_at: now,
     reviewed_at: null,
     reviewed_by_email: null,
@@ -402,6 +532,10 @@ export async function decideCoachChangeRequest(input: {
   if (!snap.exists) throw new RoleError(ERR.NOT_FOUND, "变更申请不存在", 404);
   const req = { id: snap.id, ...snap.data()! } as CoachChangeRequest;
   if (req.status !== "pending") throw new RoleError(ERR.ALREADY_DECIDED, "该变更申请已处理", 409);
+  const pendingEntries = (req.entry_changes ?? []).filter((e) => !req.entry_decisions?.[e.id]);
+  if (pendingEntries.length > 0) {
+    throw new RoleError("E_ENTRY_PENDING", "该申请包含学历 / 工作经历，请逐条审核", 400);
+  }
 
   const now = isoNow();
   const coachRef = db().collection("coach_profiles").doc(req.coach_id);
@@ -483,6 +617,143 @@ export async function decideCoachChangeRequest(input: {
   });
 
   return { ...req, status: input.action === "approve" ? "approved" : "rejected", reviewed_at: now, reviewed_by_email: input.actor.email, reason };
+}
+
+/**
+ * 管理员逐条审核学历 / 工作经历。
+ * - 通过：写入 coach_profiles 的 education_entries / work_entries（个人主页立即展示）
+ * - 驳回：不改变已通过的旧条目，记录驳回条目与原因，申请人可修改后重提
+ */
+export async function decideCoachEntry(input: {
+  actor: AuditActor;
+  requestId: string;
+  entryId: string;
+  action: "approve" | "reject";
+  reason: string;
+}): Promise<CoachChangeRequest> {
+  const reason = input.reason.trim();
+  if (input.action === "reject" && !reason) {
+    throw new RoleError(ERR.REASON_REQUIRED, "驳回必须填写理由", 400);
+  }
+
+  const ref = db().collection(CHANGE_COLLECTION).doc(input.requestId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new RoleError(ERR.NOT_FOUND, "变更申请不存在", 404);
+  const req = { id: snap.id, ...snap.data()! } as CoachChangeRequest;
+  if (req.status !== "pending") throw new RoleError(ERR.ALREADY_DECIDED, "该变更申请已处理", 409);
+  const item = (req.entry_changes ?? []).find((e) => e.id === input.entryId);
+  if (!item) throw new RoleError(ERR.NOT_FOUND, "该条目不存在", 404);
+  if (req.entry_decisions?.[item.id]) {
+    throw new RoleError(ERR.ALREADY_DECIDED, "该条目已审核", 409);
+  }
+
+  const now = isoNow();
+  const coachRef = db().collection("coach_profiles").doc(req.coach_id);
+  const decisions = {
+    ...(req.entry_decisions ?? {}),
+    [item.id]: {
+      action: input.action,
+      reason: input.action === "reject" ? reason : null,
+      at: now,
+      by_email: input.actor.email,
+    } as EntryDecision,
+  };
+
+  await db().runTransaction(async (tx) => {
+    const coachSnap = await tx.get(coachRef);
+    if (!coachSnap.exists) throw new RoleError(ERR.NOT_FOUND, "教练档案不存在", 404);
+    const data = coachSnap.data()!;
+    const edu: mp.CoachEntry[] = (data.education_entries as mp.CoachEntry[]) ?? [];
+    const work: mp.CoachEntry[] = (data.work_entries as mp.CoachEntry[]) ?? [];
+    const rejections: mp.CoachEntryRejection[] =
+      (data.review_rejections as mp.CoachEntryRejection[]) ?? [];
+
+    const patch: Record<string, unknown> = { updated_at: now };
+
+    if (input.action === "approve") {
+      const list = item.kind === "education" ? [...edu] : [...work];
+      const idx = list.findIndex((e) => e.id === item.entry.id);
+      if (item.action === "delete") {
+        if (idx >= 0) list.splice(idx, 1);
+      } else if (idx >= 0) {
+        list[idx] = item.entry;
+      } else {
+        list.push(item.entry);
+      }
+      if (item.kind === "education") patch.education_entries = list;
+      else patch.work_entries = list;
+      // 通过后清掉同一条目的历史驳回记录
+      patch.review_rejections = rejections.filter(
+        (r) => !(r.kind === item.kind && r.entry.id === item.entry.id),
+      );
+    } else {
+      const nextRejections = rejections.filter(
+        (r) => !(r.kind === item.kind && r.entry.id === item.entry.id),
+      );
+      nextRejections.push({
+        id: item.id,
+        kind: item.kind,
+        entry: item.entry,
+        reason,
+        at: now,
+      });
+      patch.review_rejections = nextRejections;
+    }
+
+    const allIds = (req.entry_changes ?? []).map((e) => e.id);
+    const allDecided = allIds.every((id) => decisions[id]);
+    // 同一申请里是否还有材料 / 身份类型变更需要管理员整体处理
+    const hasDocChanges = (req.changes ?? []).some((c) => !/_entry_/.test(c.field));
+    if (allDecided) {
+      const anyRejected = allIds.some((id) => decisions[id]?.action === "reject");
+      patch.change_review_status = hasDocChanges
+        ? "pending"
+        : anyRejected ? "rejected" : "approved";
+      patch.change_review_reason = anyRejected ? "部分条目被驳回" : null;
+    }
+    tx.set(coachRef, patch, { merge: true });
+
+    const requestPatch: Record<string, unknown> = { entry_decisions: decisions };
+    if (allDecided && !hasDocChanges) {
+      const anyRejected = allIds.some((id) => decisions[id]?.action === "reject");
+      requestPatch.status = anyRejected ? "partial" : "approved";
+      requestPatch.reviewed_at = now;
+      requestPatch.reviewed_by_email = input.actor.email;
+      requestPatch.reason = anyRejected ? "部分条目被驳回，其他已生效" : "全部条目已通过";
+    }
+    tx.set(ref, requestPatch, { merge: true });
+  });
+
+  const entryLabel = item.kind === "education" ? "学历" : "工作";
+  const summary = summarizeEntry(item.entry);
+  await writeLog({
+    userId: req.user_id,
+    coachId: req.coach_id,
+    mode: input.action === "approve" ? "review_approved" : "review_rejected",
+    changes: [
+      {
+        field: `${item.kind}_entry_${item.id}`,
+        label: `${entryLabel}经历`,
+        from: input.action === "approve" ? "" : summary,
+        to: input.action === "approve" ? summary : "",
+      },
+    ],
+    actorEmail: input.actor.email,
+    reason: input.action === "approve" ? "条目审核通过" : reason,
+  });
+  await writeAudit({
+    actor: input.actor,
+    action: input.action === "approve" ? "coach_entry_approved" : "coach_entry_rejected",
+    entity: "coach_profile",
+    entityId: req.coach_id,
+    targetUserId: req.user_id,
+    targetEmail: req.user_email,
+    reason: input.action === "approve" ? "学历/工作经历条目通过" : reason,
+    meta: { request_id: req.id, entry_id: item.id, kind: item.kind },
+  });
+
+  const latest = await ref.get();
+  return { id: latest.id, ...latest.data()! } as CoachChangeRequest;
 }
 
 export { FORBIDDEN_FIELDS };

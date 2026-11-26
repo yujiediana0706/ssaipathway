@@ -4,6 +4,7 @@ import { resolveAdmin } from "@/lib/admins";
 import { ERR, RoleError, toErrorResponse } from "@/lib/roles";
 import {
   decideCoachChangeRequest,
+  decideCoachEntry,
   listCoachChangeRequests,
 } from "@/lib/coachProfileEdits";
 
@@ -51,6 +52,24 @@ export async function POST(request: Request) {
 
   try {
     if (!requestId) throw new RoleError("E_BAD_REQUEST", "缺少 requestId", 400);
+
+    // 逐条审核学历 / 工作经历
+    if (action === "approve_entry" || action === "reject_entry") {
+      const entryId = String(body.entryId ?? "");
+      if (!entryId) throw new RoleError("E_BAD_REQUEST", "缺少 entryId", 400);
+      if (action === "reject_entry" && !reason) {
+        throw new RoleError(ERR.REASON_REQUIRED, "驳回条目必须填写理由", 400);
+      }
+      const changeRequest = await decideCoachEntry({
+        actor: user,
+        requestId,
+        entryId,
+        action: action === "approve_entry" ? "approve" : "reject",
+        reason,
+      });
+      return NextResponse.json({ changeRequest });
+    }
+
     if (action !== "approve" && action !== "reject") {
       throw new RoleError("E_BAD_REQUEST", "未知的变更审核动作", 400);
     }

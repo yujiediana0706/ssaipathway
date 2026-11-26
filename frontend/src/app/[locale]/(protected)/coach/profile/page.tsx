@@ -5,9 +5,30 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
 import { authHeaders } from "@/lib/firebase";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import { SearchableSelect } from "@/components/SearchableSelect";
+import { COMPANY_OPTIONS, SCHOOL_OPTIONS } from "@/lib/orgOptions";
 
 type CoachDoc = { path: string; name: string; uploaded_at: string };
 type Tier = "peer" | "mentor";
+type CoachEntry = {
+  id: string;
+  kind: "education" | "work";
+  school?: string;
+  major?: string;
+  company?: string;
+  role?: string;
+  start?: string;
+  end?: string;
+  note?: string;
+};
+type EntryChange = {
+  id: string;
+  kind: "education" | "work";
+  action: "create" | "update" | "delete";
+  entry: CoachEntry;
+  previous: CoachEntry | null;
+};
+type EntryRejection = { id: string; kind: "education" | "work"; entry: CoachEntry; reason: string; at: string };
 
 interface Coach {
   id: string;
@@ -29,6 +50,9 @@ interface Coach {
   verification_status: "none" | "pending" | "approved" | "rejected";
   education_docs: CoachDoc[];
   work_docs: CoachDoc[];
+  education_entries?: CoachEntry[];
+  work_entries?: CoachEntry[];
+  review_rejections?: EntryRejection[];
   other_docs: CoachDoc[];
   verification_docs: CoachDoc[];
   change_review_status?: "pending" | "approved" | "rejected" | null;
@@ -37,7 +61,9 @@ interface Coach {
 
 interface ChangeRequest {
   id: string;
-  status: "pending" | "approved" | "rejected";
+  status: "pending" | "approved" | "rejected" | "partial";
+  entry_changes?: EntryChange[];
+  entry_decisions?: Record<string, { action: "approve" | "reject"; reason: string | null }>;
   current_tier: Tier;
   requested_tier: Tier;
   changes: { field: string; label: string; from: string; to: string }[];
@@ -179,8 +205,6 @@ export default function CoachProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [headline, setHeadline] = useState("");
   const [bio, setBio] = useState("");
-  const [companies, setCompanies] = useState("");
-  const [schools, setSchools] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [focusAreas, setFocusAreas] = useState<string[]>([]);
   const [priceSingle, setPriceSingle] = useState("");
@@ -195,6 +219,13 @@ export default function CoachProfilePage() {
   const [workDocs, setWorkDocs] = useState<CoachDoc[]>([]);
   const [verificationDocs, setVerificationDocs] = useState<CoachDoc[]>([]);
   const [reviewReason, setReviewReason] = useState("");
+  // 学历 / 工作经历：approved 为已生效，draft 为当前编辑（含新增、待审、被驳回）
+  const [eduDraft, setEduDraft] = useState<CoachEntry[]>([]);
+  const [workDraft, setWorkDraft] = useState<CoachEntry[]>([]);
+  const [eduApproved, setEduApproved] = useState<CoachEntry[]>([]);
+  const [workApproved, setWorkApproved] = useState<CoachEntry[]>([]);
+  const [rejections, setRejections] = useState<EntryRejection[]>([]);
+  const [pendingEntries, setPendingEntries] = useState<EntryChange[]>([]);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/coach/profile/update", { headers: await authHeaders(), cache: "no-store" });
@@ -213,8 +244,6 @@ export default function CoachProfilePage() {
       setAvatarUrl(c.avatar_url ?? null);
       setHeadline(c.headline ?? "");
       setBio(c.bio ?? "");
-      setCompanies((c.companies ?? []).join("，"));
-      setSchools((c.schools ?? []).join("，"));
       setTags(c.topic_tags ?? []);
       setFocusAreas(c.focus_areas ?? []);
       setPriceSingle(c.price_single != null ? String(c.price_single) : "");
@@ -226,6 +255,29 @@ export default function CoachProfilePage() {
       setEducationDocs(c.education_docs ?? []);
       setWorkDocs(c.work_docs ?? []);
       setVerificationDocs(c.verification_docs ?? []);
+
+      // 学历 / 工作经历：已生效 + 待审 + 被驳回，全部回填到编辑区
+      const approvedEdu = c.education_entries ?? [];
+      const approvedWork = c.work_entries ?? [];
+      setEduApproved(approvedEdu);
+      setWorkApproved(approvedWork);
+      const rej = c.review_rejections ?? [];
+      setRejections(rej);
+      const pending = data.pendingRequest as ChangeRequest | null;
+      const pendingList = (pending?.entry_changes ?? []).filter(
+        (e) => !pending?.entry_decisions?.[e.id],
+      );
+      setPendingEntries(pendingList);
+      const buildDraft = (kind: "education" | "work", approved: CoachEntry[]) => {
+        const map = new Map(approved.map((e) => [e.id, e]));
+        for (const p of pendingList.filter((p) => p.kind === kind)) map.set(p.entry.id, p.entry);
+        for (const r of rej.filter((r) => r.kind === kind)) {
+          if (!map.has(r.entry.id)) map.set(r.entry.id, r.entry);
+        }
+        return [...map.values()];
+      };
+      setEduDraft(buildDraft("education", approvedEdu));
+      setWorkDraft(buildDraft("work", approvedWork));
     }
     setLoading(false);
   }, [t]);
@@ -273,8 +325,6 @@ export default function CoachProfilePage() {
           avatar_url: avatarUrl,
           headline,
           bio,
-          companies: split(companies),
-          schools: split(schools),
           topic_tags: tags,
           focus_areas: focusAreas,
           price_single: priceSingle === "" ? null : Number(priceSingle),
@@ -305,6 +355,10 @@ export default function CoachProfilePage() {
     setErr(null);
     setMsg(null);
     try {
+      const entryChanges = [
+        ...buildEntryChanges("education", eduDraft, eduApproved, pendingEntries),
+        ...buildEntryChanges("work", workDraft, workApproved, pendingEntries),
+      ];
       const res = await fetch("/api/coach/profile/update", {
         method: "POST",
         headers: await authHeaders(),
@@ -315,6 +369,7 @@ export default function CoachProfilePage() {
           work_docs: workDocs,
           verification_docs: verificationDocs,
           other_docs: coach?.other_docs ?? [],
+          entry_changes: entryChanges,
           reason: reviewReason,
         }),
       });
@@ -406,12 +461,6 @@ export default function CoachProfilePage() {
             </Field>
             <Field label={t("profileEditor.headline")}>
               <input value={headline} onChange={(e) => setHeadline(e.target.value)} className="input-primary" />
-            </Field>
-            <Field label={t("profileEditor.companies")} full>
-              <input value={companies} onChange={(e) => setCompanies(e.target.value)} placeholder={t("profileEditor.listPlaceholder")} className="input-primary" />
-            </Field>
-            <Field label={t("profileEditor.schools")} full>
-              <input value={schools} onChange={(e) => setSchools(e.target.value)} placeholder={t("profileEditor.listPlaceholder")} className="input-primary" />
             </Field>
             <Field label={t("profileEditor.tags")} full>
               <TagEditor
@@ -506,6 +555,25 @@ export default function CoachProfilePage() {
             <p className="mt-1 text-[11px] text-muted-foreground">{t("profileEditor.tierHint")}</p>
           </div>
 
+          <div className="mt-5 space-y-4">
+            <EntryListEditor
+              kind="education"
+              items={eduDraft}
+              onChange={setEduDraft}
+              rejections={rejections}
+              pendingIds={pendingEntries.filter((p) => p.kind === "education").map((p) => p.entry.id)}
+              legacy={coach.schools ?? []}
+            />
+            <EntryListEditor
+              kind="work"
+              items={workDraft}
+              onChange={setWorkDraft}
+              rejections={rejections}
+              pendingIds={pendingEntries.filter((p) => p.kind === "work").map((p) => p.entry.id)}
+              legacy={coach.companies ?? []}
+            />
+          </div>
+
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <DocUploader label={t("profileEditor.eduDocs")} docs={educationDocs} kind="education" onChange={setEducationDocs} required />
             <DocUploader label={t("profileEditor.workDocs")} docs={workDocs} kind="work" onChange={setWorkDocs} required />
@@ -563,6 +631,191 @@ function Field({ label, full, children }: { label: string; full?: boolean; child
       <div className="mt-1">{children}</div>
     </label>
   );
+}
+
+/** 逐条学历 / 工作经历编辑器：新增、删除、上下排序，全部走审核 */
+function EntryListEditor({
+  kind,
+  items,
+  onChange,
+  rejections,
+  pendingIds,
+  legacy,
+}: {
+  kind: "education" | "work";
+  items: CoachEntry[];
+  onChange: (next: CoachEntry[]) => void;
+  rejections: EntryRejection[];
+  pendingIds: string[];
+  legacy: string[];
+}) {
+  const t = useTranslations("coachManage");
+  const isEdu = kind === "education";
+
+  const update = (id: string, patch: Partial<CoachEntry>) =>
+    onChange(items.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+  const remove = (id: string) => onChange(items.filter((e) => e.id !== id));
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= items.length) return;
+    const next = [...items];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  const add = () =>
+    onChange([
+      ...items,
+      { id: `${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, kind },
+    ]);
+
+  return (
+    <div className="rounded-xl border border-border bg-muted/30 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-medium text-foreground">
+          {isEdu ? t("profileEditor.eduEntriesTitle") : t("profileEditor.workEntriesTitle")}
+        </p>
+        <button
+          type="button"
+          onClick={add}
+          className="rounded-full border border-border bg-white px-3 py-1 text-[11px] text-muted-foreground hover:border-brand hover:text-brand"
+        >
+          + {isEdu ? t("profileEditor.addEduEntry") : t("profileEditor.addWorkEntry")}
+        </button>
+      </div>
+      <p className="mt-1 text-[11px] text-muted-foreground">{t("profileEditor.entriesHint")}</p>
+
+      {legacy.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-muted-foreground">{t("profileEditor.legacyApproved")}：</span>
+          {legacy.map((x) => (
+            <span key={x} className="rounded-full bg-white px-2.5 py-0.5 text-[11px] text-foreground/70">{x}</span>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-3 space-y-3">
+        {items.length === 0 && (
+          <p className="text-[11px] text-muted-foreground">
+            {isEdu ? t("profileEditor.eduEntriesEmpty") : t("profileEditor.workEntriesEmpty")}
+          </p>
+        )}
+        {items.map((entry, i) => {
+          const rejected = rejections.find((r) => r.kind === kind && r.entry.id === entry.id);
+          const pending = pendingIds.includes(entry.id);
+          return (
+            <div key={entry.id} className="rounded-xl border border-border bg-white p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pending && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] text-amber-700">
+                      {t("profileEditor.entryPending")}
+                    </span>
+                  )}
+                  {rejected && (
+                    <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] text-rose-700">
+                      {t("profileEditor.entryRejected")}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="hover:text-brand disabled:opacity-30">↑</button>
+                  <button type="button" onClick={() => move(i, 1)} disabled={i === items.length - 1} className="hover:text-brand disabled:opacity-30">↓</button>
+                  <button type="button" onClick={() => remove(entry.id)} className="ml-2 hover:text-rose-500">
+                    {t("profileEditor.entryRemove")}
+                  </button>
+                </div>
+              </div>
+              {rejected && (
+                <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+                  {t("profileEditor.entryRejectedReason")}：{rejected.reason}
+                </p>
+              )}
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <label className="block text-[11px] text-muted-foreground">
+                  {isEdu ? t("profileEditor.entrySchool") : t("profileEditor.entryCompany")}
+                  <SearchableSelect
+                    value={isEdu ? entry.school ?? "" : entry.company ?? ""}
+                    onChange={(v) => update(entry.id, isEdu ? { school: v } : { company: v })}
+                    options={isEdu ? SCHOOL_OPTIONS : COMPANY_OPTIONS}
+                    placeholder={isEdu ? t("profileEditor.entrySchoolPlaceholder") : t("profileEditor.entryCompanyPlaceholder")}
+                    className="input-primary mt-1 text-xs"
+                  />
+                </label>
+                <label className="block text-[11px] text-muted-foreground">
+                  {isEdu ? t("profileEditor.entryMajor") : t("profileEditor.entryRole")}
+                  <input
+                    value={isEdu ? entry.major ?? "" : entry.role ?? ""}
+                    onChange={(e) => update(entry.id, isEdu ? { major: e.target.value } : { role: e.target.value })}
+                    className="input-primary mt-1 text-xs"
+                  />
+                </label>
+                <label className="block text-[11px] text-muted-foreground">
+                  {t("profileEditor.entryStart")}
+                  <input
+                    type="month"
+                    value={entry.start ?? ""}
+                    onChange={(e) => update(entry.id, { start: e.target.value })}
+                    className="input-primary mt-1 text-xs"
+                  />
+                </label>
+                <label className="block text-[11px] text-muted-foreground">
+                  {t("profileEditor.entryEnd")}
+                  <input
+                    type="month"
+                    value={entry.end ?? ""}
+                    onChange={(e) => update(entry.id, { end: e.target.value })}
+                    className="input-primary mt-1 text-xs"
+                  />
+                </label>
+                <label className="block text-[11px] text-muted-foreground sm:col-span-2">
+                  {t("profileEditor.entryNote")}
+                  <input
+                    value={entry.note ?? ""}
+                    onChange={(e) => update(entry.id, { note: e.target.value })}
+                    placeholder={t("profileEditor.entryNotePlaceholder")}
+                    className="input-primary mt-1 text-xs"
+                  />
+                </label>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function buildEntryChanges(
+  kind: "education" | "work",
+  draft: CoachEntry[],
+  approved: CoachEntry[],
+  pending: EntryChange[],
+): EntryChange[] {
+  const approvedMap = new Map(approved.map((e) => [e.id, e]));
+  const pendingIds = new Set(pending.filter((p) => p.kind === kind).map((p) => p.entry.id));
+  const out: EntryChange[] = [];
+  for (const entry of draft) {
+    if (pendingIds.has(entry.id)) continue; // 已在审核中，不重复提交
+    const prev = approvedMap.get(entry.id);
+    if (!prev) {
+      out.push({ id: entry.id, kind, action: "create", entry, previous: null });
+    } else {
+      const same =
+        (prev.school ?? "") === (entry.school ?? "") &&
+        (prev.major ?? "") === (entry.major ?? "") &&
+        (prev.company ?? "") === (entry.company ?? "") &&
+        (prev.role ?? "") === (entry.role ?? "") &&
+        (prev.start ?? "") === (entry.start ?? "") &&
+        (prev.end ?? "") === (entry.end ?? "") &&
+        (prev.note ?? "") === (entry.note ?? "");
+      if (!same) out.push({ id: entry.id, kind, action: "update", entry, previous: prev });
+      approvedMap.delete(entry.id);
+    }
+  }
+  for (const [id, prev] of approvedMap) {
+    out.push({ id, kind, action: "delete", entry: prev, previous: prev });
+  }
+  return out;
 }
 
 /** 话题标签编辑器：支持新增、删除、上下调整顺序 */
