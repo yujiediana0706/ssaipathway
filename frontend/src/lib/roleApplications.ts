@@ -1135,3 +1135,10 @@ export async function decideApplication(input: DecisionInput): Promise<RoleAppli
 
   return updated;
 }
+
+/** 注册时使用的邀请码类型（coach / peer），用于登录后的落地分流 */
+export async function getUserInviteType(userId: string): Promise<"peer" | "coach" | null> {
+  const snap = await db().collection(USER_COLLECTION).doc(userId).get();
+  const t = snap.data()?.invite_type;
+  return t === "coach" || t === "peer" ? t : null;
+}

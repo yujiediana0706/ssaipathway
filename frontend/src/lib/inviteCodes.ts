@@ -247,3 +247,22 @@ export async function claimInviteCode(
     return { ok: true, type: row.type };
   });
 }
+
+/**
+ * 把邀请码类型落到用户档案上（服务端唯一事实来源）。
+ * 只用 localStorage 会在换设备 / 换浏览器时丢失，导致 coach 码注册后落到学员引导页。
+ */
+export async function recordUserInviteType(
+  userId: string,
+  code: string,
+  type: InviteType,
+): Promise<void> {
+  await db().collection("users").doc(userId).set(
+    {
+      invite_type: type,
+      invite_code: code.trim().toUpperCase(),
+      invite_claimed_at: isoNow(),
+    },
+    { merge: true },
+  );
+}

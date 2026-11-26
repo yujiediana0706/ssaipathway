@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthedUser } from "@/lib/firebaseAdmin";
 import { bootstrapEligible, resolveAdmin } from "@/lib/admins";
-import { getMyRoleState } from "@/lib/roleApplications";
+import { getMyRoleState, getUserInviteType } from "@/lib/roleApplications";
 import { isEmailVerificationRequired } from "@/lib/emailVerification";
 
 export const runtime = "nodejs";
@@ -26,11 +26,12 @@ export async function GET(request: Request) {
     );
   }
 
-  const [isAdmin, canBootstrap, roleState] = await Promise.all([
+  const [isAdmin, canBootstrap, roleState, inviteType] = await Promise.all([
     resolveAdmin(user),
     // M5：只读判断，真正的提权走显式 POST /api/admin/bootstrap
     bootstrapEligible(user),
     getMyRoleState(user.id),
+    getUserInviteType(user.id),
   ]);
   const active = roleState.roleStatus === "active";
 
@@ -48,5 +49,6 @@ export async function GET(request: Request) {
     bootstrapEligible: canBootstrap,
     applicationStatus: roleState.application?.status ?? null,
     requestedRole: roleState.application?.requested_role ?? null,
+    inviteType,
   });
 }

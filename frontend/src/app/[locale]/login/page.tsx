@@ -113,6 +113,30 @@ function LoginInner() {
     }
   }, [user, loading, next, sentTo, signupInProgress, router]);
 
+  // 已登录用户再点邀请链接：按码类型落地，并把类型补记到档案，避免下次登录又回到学员引导
+  useEffect(() => {
+    if (loading || signupInProgress || sentTo || next) return;
+    if (!user || !inviteParam || !inviteType) return;
+    let active = true;
+    (async () => {
+      try {
+        await fetch("/api/auth/invite/claim", {
+          method: "POST",
+          headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+          body: JSON.stringify({ code: inviteParam }),
+        });
+      } catch {
+        /* 已使用或失效都不影响落地 */
+      }
+      if (active) router.replace(inviteLandingPath(inviteType));
+    })();
+    return () => {
+      active = false;
+    };
+    // inviteLandingPath 是纯函数，无需加入依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, loading, inviteParam, inviteType, next, sentTo, signupInProgress, router]);
+
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
   // 网络抖动/服务端 5xx 时带超时重试；4xx 视为明确结果，不重试
@@ -145,7 +169,9 @@ function LoginInner() {
     return t("invite.invalid");
   };
 
-  const inviteLandingPath = (type: "peer" | "coach") => `/become-coach?role=${type}`;
+  // coach 码 → 教练申请流程；peer 码 → 学员探索流程
+  const inviteLandingPath = (type: "peer" | "coach") =>
+    type === "coach" ? "/become-coach?role=coach" : "/onboarding";
 
   const handleSubmit = async () => {
     setError("");
@@ -275,19 +301,39 @@ function LoginInner() {
             void syncUserToSupabase(stored);
           }
           // 手动跳转
-          setTimeout(() => {
+          setTimeout(async () => {
             if (next) {
               router.replace(next);
               return;
             }
-            // 持邀请码注册的用户：登录后直接进入对应申请路径，身份类型已默认选好
-            const pendingInvite = localStorage.getItem("pathway:invite-type");
-            if (pendingInvite === "peer" || pendingInvite === "coach") {
-              localStorage.removeItem("pathway:invite-type");
-              router.replace(inviteLandingPath(pendingInvite));
+            // 邀请类型以服务端档案为准（换设备/换浏览器登录也不会丢），
+            // localStorage 与当前链接上的码作为兜底。
+            const storedType = localStorage.getItem("pathway:invite-type");
+            const localInvite =
+              storedType === "peer" || storedType === "coach" ? storedType : null;
+            let resolvedInvite: "peer" | "coach" | null = localInvite || inviteType;
+            let me: {
+              role?: string;
+              roleStatus?: string;
+              inviteType?: "peer" | "coach" | null;
+            } | null = null;
+            try {
+              const r = await fetch("/api/me", {
+                headers: await authHeaders(),
+                cache: "no-store",
+              });
+              if (r.ok) me = await r.json();
+            } catch {
+              /* 网络异常时退回本地判断 */
+            }
+            if (me?.inviteType === "peer" || me?.inviteType === "coach") {
+              resolvedInvite = me.inviteType;
+            }
+            if (me?.role === "coach" && me?.roleStatus === "active") {
+              router.replace("/coach");
               return;
             }
-            // 判断是否有完整数据 → coach 或 onboarding（只认当前账号的数据）
+            // 只认当前账号的本地档案，判断学员是否已经完成过引导
             const storedRaw = localStorage.getItem("pathway:user");
             const storedHasData = storedRaw
               ? (() => {
@@ -304,6 +350,16 @@ function LoginInner() {
                   } catch { return false; }
                 })()
               : false;
+            if (resolvedInvite) {
+              localStorage.removeItem("pathway:invite-type");
+              if (resolvedInvite === "peer" && (profile?.current_role || storedHasData)) {
+                // 已入学的老学员点 peer 码回工作台，不再重走引导
+                router.replace("/coach");
+              } else {
+                router.replace(inviteLandingPath(resolvedInvite));
+              }
+              return;
+            }
             if (profile?.current_role || storedHasData) {
               router.replace("/coach");
             } else {
