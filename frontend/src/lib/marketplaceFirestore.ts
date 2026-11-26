@@ -1002,7 +1002,7 @@ export async function listConciergeBookingsAsCoachee(userId: string): Promise<Bo
     coachee_id: r.user_id,
     coach_id: r.coach_id || '',
     slot_id: '',
-    status: 'pending_wechat' as OrderStatus,
+    status: (r.status ?? 'pending_wechat') as OrderStatus,
     meeting_snapshot: null,
     created_at: r.created_at,
     confirmed_at: null,
