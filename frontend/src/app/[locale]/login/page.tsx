@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { authHeaders, getFirebaseAuth } from "@/lib/firebase";
 import { getStoredUser, syncUserToSupabase } from "@/lib/userStore";
 import SiteFooter from "@/components/SiteFooter";
+import Logo from "@/components/Logo";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
 
 type Mode = "signin" | "signup";
@@ -842,14 +843,8 @@ function LoginInner() {
 function Header() {
   return (
     <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6">
-      <Link href="/" className="flex items-center gap-2">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand text-background">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4" aria-hidden>
-            <path d="M4 20 L12 4 L20 20" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M8 14 H16" strokeLinecap="round" />
-          </svg>
-        </span>
-        <span className="text-sm font-semibold tracking-tight text-brand">Pathway</span>
+      <Link href="/" className="flex items-center">
+        <Logo withText className="h-8" />
       </Link>
       <LocaleSwitcher />
     </header>

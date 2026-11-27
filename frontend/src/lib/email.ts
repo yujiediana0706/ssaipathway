@@ -14,6 +14,8 @@ const resend = apiKey ? new Resend(apiKey) : null;
 
 const FROM_EMAIL = process.env.FROM_EMAIL || "noreply@pathway-app-512202.firebaseapp.com";
 const FROM_NAME = "Pathway";
+/** 与站内共用的品牌横版标志（邮件客户端加载绝对地址） */
+const EMAIL_LOGO = "https://yourpathwayai.com/brand/logo-horizontal-en.png";
 
 export interface VerificationEmailParams {
   to: string;
@@ -43,6 +45,9 @@ export async function sendVerificationEmail(
       subject: "【Pathway】请验证你的邮箱 / Please verify your email",
       html: `
         <div style="max-width: 480px; margin: 0 auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+          <div style="background: #fff; padding: 20px 24px 14px; text-align: center;">
+            <img src="${EMAIL_LOGO}" alt="Pathway" height="26" style="height: 26px; width: auto; display: inline-block;" />
+          </div>
           <div style="background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 32px 24px; text-align: center; border-radius: 12px 12px 0 0;">
             <h1 style="color: white; margin: 0; font-size: 22px;">欢迎加入 Pathway 🎉</h1>
             <p style="color: rgba(255,255,255,0.85); margin: 8px 0 0; font-size: 14px;">职业转型，从找到对的人开始</p>
@@ -137,6 +142,9 @@ export async function sendDraftReminderEmail(params: {
       subject,
       html: `
         <div style="max-width: 480px; margin: 0 auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+          <div style="background: #fff; padding: 20px 24px 14px; text-align: center;">
+            <img src="${EMAIL_LOGO}" alt="Pathway" height="26" style="height: 26px; width: auto; display: inline-block;" />
+          </div>
           <div style="background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 28px 24px; text-align: center; border-radius: 12px 12px 0 0;">
             <h1 style="color: white; margin: 0; font-size: 20px;">你的 ${roleLabel} 申请草稿已保存</h1>
             <p style="color: rgba(255,255,255,0.85); margin: 8px 0 0; font-size: 13px;">Your ${roleLabel} application draft is saved</p>

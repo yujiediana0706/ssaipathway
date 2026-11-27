@@ -6,6 +6,8 @@ import { useLocale } from "next-intl";
 import { applyActionCode, getAuth, signOut } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { Link } from "@/i18n/routing";
+import Logo from "@/components/Logo";
+import LocaleSwitcher from "@/components/LocaleSwitcher";
 
 type Status = "loading" | "success" | "expired" | "missing" | "error";
 
@@ -158,7 +160,14 @@ function VerifyEmailInner() {
       : t.errorDesc;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-6 py-10">
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-6">
+        <Link href="/" className="flex items-center">
+          <Logo withText className="h-8" />
+        </Link>
+        <LocaleSwitcher />
+      </header>
+      <div className="flex flex-1 items-center justify-center px-5 pb-10 sm:px-6">
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className={`bg-gradient-to-br ${tone} px-6 py-10 text-center text-white`}>
           <div className="mb-3 text-4xl">
@@ -214,6 +223,7 @@ function VerifyEmailInner() {
             </>
           ) : null}
         </div>
+      </div>
       </div>
     </div>
   );

@@ -1,3 +1,5 @@
+import BrandLogo from "@/components/BrandLogo";
+
 export default function NotFound() {
   return (
     <html lang="zh-CN">
@@ -15,6 +17,9 @@ export default function NotFound() {
         }}
       >
         <main style={{ textAlign: "center", padding: "0 24px", maxWidth: 520 }}>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 24 }}>
+            <BrandLogo locale="zh" className="h-9" />
+          </div>
           <p
             style={{
               fontSize: 72,
