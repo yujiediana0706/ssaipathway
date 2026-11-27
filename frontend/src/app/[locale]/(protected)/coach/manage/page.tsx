@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { Link } from "@/i18n/routing";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -8,6 +9,14 @@ import { authHeaders } from "@/lib/firebase";
 import type { BookingWithRelations, MarketplaceCoach, CoachDoc, CoachSlot } from "@/lib/marketplaceFirestore";
 import { BOOKING_REJECT_REASONS } from "@/lib/bookingRejectReasons";
 import { coachPriceSummary } from "@/lib/pricing";
+
+export default function CoachManagePage() {
+  return (
+    <Suspense fallback={null}>
+      <CoachManagePageInner />
+    </Suspense>
+  );
+}
 
 type Tab = "bookings" | "slots" | "earnings" | "verify";
 
@@ -25,20 +34,20 @@ function fmt(iso: string, locale: string, t: Translate) {
   return `${datePart} ${wd} ${time}`;
 }
 
-export default function CoachManagePage() {
+function CoachManagePageInner() {
   const t = useTranslations("coachManage");
   const [coach, setCoach] = useState<MarketplaceCoach | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("bookings");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams?.get("tab") ?? "";
 
-  // 支持从侧边栏直接进入「可预约时间 / 收益」等标签
+  // 侧边栏「可预约时间 / 收益」通过 query 直达对应标签；同页切换也要生效
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const requested = new URLSearchParams(window.location.search).get("tab");
-    if (requested && ["bookings", "slots", "earnings", "verify"].includes(requested)) {
-      setTab(requested as Tab);
+    if (["bookings", "slots", "earnings", "verify"].includes(tabParam)) {
+      setTab(tabParam as Tab);
     }
-  }, []);
+  }, [tabParam]);
 
   useEffect(() => {
     void (async () => {
