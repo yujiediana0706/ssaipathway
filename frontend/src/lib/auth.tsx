@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
   useCallback,
+  useRef,
   type ReactNode,
 } from "react";
 import {
@@ -18,6 +19,7 @@ import {
   type User,
 } from "firebase/auth";
 import { getFirebaseAuth, authHeaders } from "@/lib/firebase";
+import { AUTH_SESSION_TTL_MS, isAuthSessionExpired } from "@/lib/authSession";
 import {
   applyAuthSession,
   clearStoredUser,
@@ -130,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authTimedOut, setAuthTimedOut] = useState(false);
   const [authAttempt, setAuthAttempt] = useState(0);
+  const expiryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadProfile = useCallback(async (authUser: User) => {
     // 先做账号隔离：发现切换账号立即清掉上一位用户的本地档案/报告，
@@ -249,34 +252,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(timeoutId);
       setAuthTimedOut(false);
       if (firebaseUser) {
-        // 长期保持登录（类似 GitHub），但超过 30 天未访问则要求重新登录
-        const KEY = "pathway:auth_seen";
-        const now = Date.now();
-        let lastSeen = 0;
+        // 登录起点以 Firebase 签发的 auth_time 为准：刷新 token 不会改变它，
+        // 前端本地存储也无法延长，和服务端使用同一份 24 小时规则
+        let authTimeMs = 0;
         try {
-          lastSeen = Number(localStorage.getItem(KEY) || 0);
+          const tokenResult = await firebaseUser.getIdTokenResult();
+          authTimeMs = new Date(tokenResult.authTime).getTime();
         } catch {
-          /* ignore */
+          /* ignore：退回 metadata */
         }
-        if (lastSeen && now - lastSeen > 30 * 24 * 60 * 60 * 1000) {
-          try {
-            localStorage.removeItem(KEY);
-          } catch {
-            /* ignore */
-          }
+        if (!authTimeMs && firebaseUser.metadata.lastSignInTime) {
+          authTimeMs = new Date(firebaseUser.metadata.lastSignInTime).getTime();
+        }
+        if (!authTimeMs) authTimeMs = Date.now();
+
+        if (isAuthSessionExpired(Math.floor(authTimeMs / 1000))) {
           await firebaseSignOut(auth);
+          setUser(null);
+          setProfile(null);
+          setStoredUser(null);
+          setLoading(false);
           return;
         }
-        try {
-          localStorage.setItem(KEY, String(now));
-        } catch {
-          /* ignore */
-        }
+        // 页面一直开着时，到点自动退出，避免超过 24 小时仍可用
+        if (expiryTimerRef.current) clearTimeout(expiryTimerRef.current);
+        expiryTimerRef.current = setTimeout(
+          () => {
+            if (!active) return;
+            void firebaseSignOut(auth);
+          },
+          Math.max(authTimeMs + AUTH_SESSION_TTL_MS - Date.now(), 0)
+        );
         setUser(firebaseUser);
         // 登录态一确定就先清理其他账号的本地缓存，避免任何组件先读到旧数据
         reconcileUserScope(firebaseUser.uid, firebaseUser.email || "");
         await loadProfile(firebaseUser);
       } else {
+        if (expiryTimerRef.current) {
+          clearTimeout(expiryTimerRef.current);
+          expiryTimerRef.current = null;
+        }
         setUser(null);
         setProfile(null);
         // 登出时不主动清 localStorage 的 pathway 数据，
@@ -289,6 +304,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
       clearTimeout(timeoutId);
+      if (expiryTimerRef.current) {
+        clearTimeout(expiryTimerRef.current);
+        expiryTimerRef.current = null;
+      }
       unsubscribe();
     };
   }, [loadProfile, authAttempt]);

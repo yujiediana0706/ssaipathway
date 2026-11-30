@@ -2,6 +2,7 @@ import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { getAuth, type Auth } from "firebase-admin/auth";
 import { getStorage, type Storage } from "firebase-admin/storage";
+import { isAuthSessionExpired } from "@/lib/authSession";
 
 let _app: App | null = null;
 let _db: Firestore | null = null;
@@ -86,6 +87,12 @@ export async function getAuthedUser(request: Request): Promise<AuthedUser | null
   try {
     const decoded = await adminAuth.verifyIdToken(token);
     if (!decoded.uid) return null;
+    // 登录态固定保留 24 小时：以 Firebase 签发的 auth_time 为准，
+    // 刷新 token 不会续期，也不受前端本地标记影响；到期后所有受保护接口一律 401
+    if (isAuthSessionExpired(decoded.auth_time)) {
+      console.warn("[firebaseAdmin] auth session expired:", decoded.uid);
+      return null;
+    }
     const name =
       (decoded.name || "").trim() ||
       (decoded.email || "").split("@")[0] ||

@@ -72,11 +72,8 @@ export async function POST(request: Request): Promise<Response> {
 
   const storage = getAdminStorage();
   if (!storage) {
-    console.error("[Resume Upload] code=RESUME_UPLOAD_STORAGE_UNAVAILABLE reason=no_admin_storage");
-    return NextResponse.json(
-      { error: "文件存储暂不可用，请稍后重试", code: "RESUME_UPLOAD_STORAGE_UNAVAILABLE" },
-      { status: 503 }
-    );
+    // 存储不可用时不阻塞诊断：仍然解析文件文本并返回给前端，报告可直接引用
+    console.warn("[Resume Upload] code=RESUME_UPLOAD_STORAGE_UNAVAILABLE fallback=parse_only");
   }
 
   let stage = "init";
@@ -131,6 +128,19 @@ export async function POST(request: Request): Promise<Response> {
     stage = "read_file";
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+
+    // 存储不可用：只解析文本，返回给前端直接用于本次报告
+    if (!storage) {
+      stage = "extract_text_only";
+      const extractedText = await extractResumeText(buffer, file.name, file.type || "");
+      return NextResponse.json({
+        path: "",
+        name: file.name,
+        extractedText: extractedText || "",
+        extractedLength: extractedText?.length || 0,
+        stored: false,
+      });
+    }
 
     stage = "storage_save";
     const bucket = storage.bucket();
@@ -187,8 +197,10 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({
       path,
       name: file.name,
+      extractedText: extractedText || "",
       extractedLength: extractedText?.length || 0,
       textPreview: extractedText ? extractedText.slice(0, 200) : null,
+      stored: true,
     });
   } catch (err) {
     console.error(`[Resume Upload] code=RESUME_UPLOAD_FAILED stage=${stage}`, err);

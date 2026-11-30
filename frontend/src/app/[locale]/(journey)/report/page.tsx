@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { Link } from "@/i18n/routing";
-import Image from "next/image";
 import AppShell from "@/components/AppShell";
 import { Button } from "@/components/ui/Button";
 import { useTranslations, useLocale } from "next-intl";
@@ -13,12 +12,9 @@ import { useAuth } from "@/lib/auth";
 import { authHeaders } from "@/lib/firebase";
 import { track } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
-import {
-  determineArchetype,
-  type PersonalityArchetype,
-  getArchetypeCartoonUrl,
-  ALL_ARCHETYPES,
-} from "@/lib/archetypes";
+import AssessmentCard from "@/components/AssessmentCard";
+import type { AssessmentResult } from "@/lib/assessment/types";
+import { STARS, WORK_STYLES } from "@/lib/assessment/questionnaire";
 
 type Priority = "high" | "medium" | "low";
 type Feasibility = "high" | "medium" | "low";
@@ -79,44 +75,78 @@ interface UserProfileInput {
   coachNote?: string;
   archetype?: string;
   resume?: string;
+  resumeText?: string;
+  jdText?: string;
+  assessment?: AssessmentResult;
   _exploreDetail?: {
     answers?: Record<string, string>;
     archetypeScores?: Record<string, number>;
+    assessment?: AssessmentResult;
+    openAnswer?: string;
   };
 }
 
 function parseParams(searchParams: URLSearchParams): UserProfileInput {
-  // Try to enrich from localStorage user (has exploreDetail, resume paths etc.)
+  // 优先读取本地完整档案（测评结果、简历全文、JD），URL 只作回退
   let exploreDetail: UserProfileInput["_exploreDetail"] = undefined;
   let storedResumePath: string | undefined = undefined;
+  let storedResumeText: string | undefined = undefined;
+  let storedJdText: string | undefined = undefined;
+  let storedName = "";
+  let storedRole = "";
+  let storedYears = "";
+  let storedTarget = "";
+  let storedType = "";
+  let storedPersonality = "";
+  let storedSkills = "";
+  let storedInterests = "";
   try {
     const u = getStoredUser();
     if (u) {
-      const anyU = u as any;
-      if (anyU.exploreDetail) exploreDetail = anyU.exploreDetail;
-      if (anyU.resumeStoragePath) storedResumePath = anyU.resumeStoragePath;
+      storedName = u.name || "";
+      storedRole = u.currentRole || "";
+      storedYears = u.years || "";
+      storedTarget = u.target || "";
+      storedType = u.type || "";
+      storedPersonality = (u.personality as string) || "";
+      storedSkills = (u.skills as string) || "";
+      storedInterests = (u.interests as string) || "";
+      storedResumePath = (u.resumeStoragePath as string) || undefined;
+      storedResumeText = (u.resumeText as string) || undefined;
+      storedJdText = (u.jdText as string) || undefined;
+      const detail = u.exploreDetail;
+      if (detail && typeof detail === "object") {
+        exploreDetail = detail as UserProfileInput["_exploreDetail"];
+      }
     }
   } catch {
     /* ignore */
   }
 
   return {
-    type: searchParams.get("type") || "A",
-    name: searchParams.get("name") || "",
-    currentRole: searchParams.get("role") || "",
-    years: searchParams.get("years") || "",
-    skills: searchParams.get("skills") || "",
-    interests: searchParams.get("interests") || "",
-    targetRole: searchParams.get("target") || undefined,
-    personality: searchParams.get("personality") || undefined,
+    type: storedType || searchParams.get("type") || "A",
+    name: storedName || searchParams.get("name") || "",
+    currentRole: storedRole || searchParams.get("role") || "",
+    years: storedYears || searchParams.get("years") || "",
+    skills: storedSkills || searchParams.get("skills") || "",
+    interests: storedInterests || searchParams.get("interests") || "",
+    targetRole: storedTarget || searchParams.get("target") || undefined,
+    personality: storedPersonality || searchParams.get("personality") || undefined,
     coachNote: searchParams.get("note") || undefined,
     archetype: searchParams.get("archetype") || undefined,
-    resume: searchParams.get("resume") || storedResumePath || undefined,
+    resume: storedResumePath || searchParams.get("resume") || undefined,
+    resumeText: storedResumeText,
+    jdText: storedJdText,
+    assessment: exploreDetail?.assessment,
     _exploreDetail: exploreDetail,
   };
 }
 
-function buildFallbackReport(profile: UserProfileInput, t: TranslateFn): ReportData {
+function buildFallbackReport(
+  profile: UserProfileInput,
+  t: TranslateFn,
+  locale: string
+): ReportData {
   const role = profile.currentRole || t("fallback.defaultRole");
   const target = profile.targetRole || t("fallback.defaultTarget");
   const skills = profile.skills || t("fallback.defaultSkills");
@@ -136,7 +166,23 @@ function buildFallbackReport(profile: UserProfileInput, t: TranslateFn): ReportD
   const feasibility: Feasibility = matchScore === undefined ? "low" : matchScore >= 80 ? "high" : matchScore >= 65 ? "medium" : "low";
 
   const exploreDetail = profile._exploreDetail;
-  const choiceAnalysis = exploreDetail?.answers
+  const assessment = profile.assessment ?? exploreDetail?.assessment;
+  const isEn = locale === "en";
+  const L = (b: { zh: string; en: string }) => (isEn ? b.en : b.zh);
+  const starLine = assessment
+    ? isEn
+      ? `Brightest star: ${L(STARS[assessment.brightest].name)}; star to light up: ${L(STARS[assessment.toLight].name)}; work style: ${L(WORK_STYLES[assessment.workStyle].name)}.`
+      : `最亮星是「${STARS[assessment.brightest].name.zh}」，待点亮的是「${STARS[assessment.toLight].name.zh}」，职场风格偏「${WORK_STYLES[assessment.workStyle].name.zh}」。`
+    : "";
+  const mainDirection = assessment?.directions.find((d) => d.priority === "primary");
+  const mainPathLabel = mainDirection
+    ? L(mainDirection.title)
+    : profile.targetRole || profile.currentRole || "";
+  const choiceAnalysis = assessment
+    ? isEn
+      ? `${starLine} Your blocked points and interest signals point toward ${mainPathLabel}; validate it with small experiments before committing.`
+      : `${starLine} 你选中的卡点和兴趣线索都指向「${mainPathLabel}」，建议先用小实验验证，再决定投入。`
+    : exploreDetail?.answers
     ? t("fallback.choiceAnalysis", {
         team: exploreDetail.answers.q5_team || t("fallback.teamDefault"),
         pressure: exploreDetail.answers.q2_pressure || t("fallback.pressureDefault"),
@@ -144,7 +190,7 @@ function buildFallbackReport(profile: UserProfileInput, t: TranslateFn): ReportD
       })
     : undefined;
 
-  const resumeSummary = profile.resume
+  const resumeSummary = profile.resume || profile.resumeText
     ? t("fallback.resumeSummary", { role })
     : undefined;
 
@@ -306,6 +352,9 @@ async function fetchReport(
         coachNote: profile.coachNote || "",
         archetype: profile.archetype || "",
         resumeStoragePath: profile.resume || "",
+        resumeText: profile.resumeText || "",
+        jdText: profile.jdText || "",
+        assessment: profile.assessment,
         exploreAnswers: profile._exploreDetail?.answers,
         archetypeScores: profile._exploreDetail?.archetypeScores,
         focusDirection: focusDirection || undefined,
@@ -389,7 +438,7 @@ function ScoreRing({ score }: { score: number }) {
 function LoadingState() {
   const t = useTranslations("report");
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-6">
+    <div className="flex min-h-[40vh] flex-col items-center justify-center px-6 py-16">
       <div className="flex flex-col items-center gap-4">
         <div className="flex gap-1.5">
           <span className="h-2.5 w-2.5 animate-bounce rounded-full bg-brand [animation-delay:-0.3s]"></span>
@@ -422,7 +471,7 @@ function ReportContent({ profile }: { profile: UserProfileInput }) {
       .catch(() => {
         if (!cancelled) {
           setError(true);
-          setReport(buildFallbackReport(profile, t));
+          setReport(buildFallbackReport(profile, t, locale));
         }
       });
     return () => {
@@ -518,13 +567,7 @@ function ReportContent({ profile }: { profile: UserProfileInput }) {
               {profile.name ? t("header.titleWithName", { name: profile.name }) : t("header.title")}
             </h1>
           </header>
-          {profile.personality && (
-            <PersonalityCard
-              archetype={determineArchetype(profile.personality)}
-              personality={profile.personality}
-              exploreDetail={profile._exploreDetail}
-            />
-          )}
+          {profile.assessment && <AssessmentCard assessment={profile.assessment} />}
           <LoadingState />
         </div>
       </div>
@@ -606,13 +649,7 @@ function ReportContent({ profile }: { profile: UserProfileInput }) {
           <p className="mb-6 text-xs text-emerald-600">已更新到你的账户，旧报告保留在历史记录中。</p>
         )}
 
-        {profile.personality && (
-          <PersonalityCard
-            archetype={determineArchetype(profile.personality)}
-            personality={profile.personality}
-            exploreDetail={profile._exploreDetail}
-          />
-        )}
+        {profile.assessment && <AssessmentCard assessment={profile.assessment} />}
 
         {/* AI 替代风险 */}
         {report.aiReplaceRisk !== undefined && (
@@ -943,168 +980,3 @@ function ReportInner() {
   return <ReportContent profile={profile} />;
 }
 
-function PersonalityCard({
-  archetype,
-  personality,
-  exploreDetail,
-}: {
-  archetype: PersonalityArchetype;
-  personality: string;
-  exploreDetail?: UserProfileInput["_exploreDetail"];
-}) {
-  const t = useTranslations("report");
-  const cartoonUrl = getArchetypeCartoonUrl(archetype, "portrait_4_3");
-
-  const scores = exploreDetail?.archetypeScores;
-  const maxScore = scores
-    ? Math.max(...Object.values(scores), 1)
-    : 1;
-
-  return (
-    <section className={`mb-6 overflow-hidden rounded-2xl border border-border bg-gradient-to-br ${archetype.bgGradient}`}>
-      <div className="p-6">
-        {/* 顶部：卡通人物 + 标题 */}
-        <div className="flex flex-col items-stretch gap-5 sm:flex-row sm:items-start">
-          {/* 卡通人物形象 */}
-          <div className="shrink-0 sm:w-48">
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-white/60 bg-white/50 shadow-sm">
-              <img
-                src={cartoonUrl}
-                alt={t("personality.imageAlt", { name: archetype.name })}
-                className="h-full w-full object-cover"
-                onError={(e) => {
-                  // 加载失败时回退到 emoji
-                  const tgt = e.currentTarget;
-                  tgt.style.display = "none";
-                  const parent = tgt.parentElement;
-                  if (parent && !parent.querySelector("[data-emoji-fallback]")) {
-                    const fallback = document.createElement("div");
-                    fallback.setAttribute("data-emoji-fallback", "true");
-                    fallback.className = `flex h-full w-full items-center justify-center text-7xl ${archetype.color}`;
-                    fallback.textContent = archetype.emoji;
-                    parent.appendChild(fallback);
-                  }
-                }}
-              />
-            </div>
-          </div>
-
-          {/* 标题 & 描述 */}
-          <div className="flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-muted-foreground">{t("personality.label")}</span>
-              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-muted-foreground shadow-sm">
-                {archetype.emoji} {archetype.id}
-              </span>
-              {personality?.startsWith?.("archetype:") && (
-                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-muted-foreground shadow-sm">
-                  {t("personality.fromQuiz")}
-                </span>
-              )}
-            </div>
-            <h2 className={`mt-1 text-2xl font-bold ${archetype.color}`}>
-              {archetype.name}
-              <span className="ml-2 text-sm font-normal text-muted-foreground">
-                {archetype.tagline}
-              </span>
-            </h2>
-            <div className={`mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1.5`}>
-              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{t("personality.roleLabel")}</span>
-              <span className={`text-sm font-bold ${archetype.color}`}>{archetype.funTitle}</span>
-              <span className="text-muted-foreground">·</span>
-              <span className="text-xs text-foreground/70">{archetype.funTagline}</span>
-            </div>
-            <p className="mt-2 text-sm leading-relaxed text-foreground/80">
-              {archetype.description}
-            </p>
-
-            <div className="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
-              <span>{t("personality.similarPrefix")}</span>
-              <span className={`font-medium ${archetype.color}`}>{archetype.famousExample}</span>
-              <span>{t("personality.similarSuffix")}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* 8 问各原型得分分布 */}
-        {scores && (
-          <div className="mt-6 rounded-xl bg-white/60 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-brand">{t("personality.scoresTitle")}</h3>
-                <p className="text-[10px] text-muted-foreground">{t("personality.scoresSubtitle")}</p>
-              </div>
-              <span className={`rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold shadow-sm ${archetype.color}`}>
-                {t("personality.youAre", { name: archetype.name })}
-              </span>
-            </div>
-            <ul className="space-y-2">
-              {ALL_ARCHETYPES.map((a) => {
-                const v = scores[a.id] || 0;
-                const pct = Math.round((v / maxScore) * 100);
-                const isTop = a.id === archetype.id;
-                return (
-                  <li key={a.id} className="grid grid-cols-[80px_1fr_40px] items-center gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-base">{a.emoji}</span>
-                      <span className={`text-xs font-medium ${isTop ? a.color : "text-foreground"}`}>
-                        {a.name}
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-white">
-                      <div
-                        className={`h-full rounded-full ${
-                          isTop ? "bg-brand" : "bg-brand-border"
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="text-right text-[10px] tabular-nums text-muted-foreground">
-                      {v}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-
-        {/* 三列标签 */}
-        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl bg-white/60 p-3">
-            <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              {t("personality.roleLabel")}
-            </div>
-            <div className={`text-sm font-semibold ${archetype.color}`}>
-              {archetype.funTitle}
-            </div>
-          </div>
-          <div className="rounded-xl bg-white/60 p-3">
-            <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              {t("personality.traits")}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {archetype.traits.map((trait) => (
-                <span key={trait} className="rounded-full bg-white px-2 py-0.5 text-[10px] text-foreground/80 shadow-sm">
-                  {trait}
-                </span>
-              ))}
-            </div>
-          </div>
-          <div className="rounded-xl bg-white/60 p-3">
-            <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              {t("personality.strengths")}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {archetype.strengths.map((s) => (
-                <span key={s} className="rounded-full bg-white px-2 py-0.5 text-[10px] text-foreground/80 shadow-sm">
-                  {s}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}

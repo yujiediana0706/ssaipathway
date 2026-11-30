@@ -114,15 +114,23 @@ export async function POST(request: Request): Promise<Response> {
     coachNote,
     archetype,
     resumeStoragePath,
+    resumeText,
+    jdText,
+    assessment,
     exploreAnswers,
     archetypeScores,
     focusDirection,
     ...restProfile
   } = body.userProfile;
 
-  // 从 Firebase Storage 获取简历内容
-  let resumeContent: string | undefined;
-  if (resumeStoragePath) {
+  // 简历全文优先使用前端上传时已经抽取好的文本；
+  // 只有没有文本时才回源到 Firebase Storage 重新下载解析。
+  let resumeContent: string | undefined = resumeText?.trim() || undefined;
+  if (resumeContent) {
+    console.info("[Report] Using client-provided resume text, length:", resumeContent.length);
+    console.info("[Report] Resume preview (first 120 chars):", resumeContent.slice(0, 120));
+  }
+  if (!resumeContent && resumeStoragePath) {
     console.info("[Report] Fetching resume from storage:", resumeStoragePath);
     resumeContent = (await fetchResumeContent(resumeStoragePath)) || undefined;
     if (resumeContent) {
@@ -135,12 +143,21 @@ export async function POST(request: Request): Promise<Response> {
 
   const enhancedProfile: DiagnosticReportInput = {
     ...restProfile,
+    name: restProfile.name?.trim() || "匿名用户",
+    currentRole: restProfile.currentRole?.trim() || "未提供",
+    experience: restProfile.experience?.trim() || "未提供",
+    skills:
+      Array.isArray(restProfile.skills) && restProfile.skills.length > 0
+        ? restProfile.skills
+        : ["通用能力"],
     interests: (body.userProfile as any).interests,
     personality,
     coachNote,
     archetype,
     resumeStoragePath,
     resumeContent,
+    jdText,
+    assessment,
     exploreAnswers,
     archetypeScores,
     focusDirection,

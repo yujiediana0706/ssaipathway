@@ -1,3 +1,5 @@
+import type { AssessmentResult } from "./assessment/types";
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -11,6 +13,12 @@ export interface UserProfile {
   archetype?: string;
   resumeStoragePath?: string;
   resumeContent?: string;
+  /** 客户端已抽取出的简历全文（优先于从存储重新下载） */
+  resumeText?: string;
+  /** 路径 B 粘贴的目标岗位 JD 原文 */
+  jdText?: string;
+  /** 星图测评的结构化结果 */
+  assessment?: AssessmentResult;
   exploreAnswers?: Record<string, string>;
   archetypeScores?: Record<string, number>;
   focusDirection?: string;

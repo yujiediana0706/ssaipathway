@@ -5,237 +5,120 @@ import { useRouter } from "@/i18n/routing";
 import { useLocale, useTranslations } from "next-intl";
 import { useState, useRef, useEffect, Suspense, useMemo } from "react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
-import VoiceButton from "@/components/VoiceButton";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
-import { storeUser, syncUserToSupabase, getAnonId, getStoredUser, type StoredUser } from "@/lib/userStore";
+import {
+  storeUser,
+  syncUserToSupabase,
+  getAnonId,
+  getStoredUser,
+  type StoredUser,
+} from "@/lib/userStore";
 import { track } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
-import { Button } from "@/components/ui/Button";
+import {
+  INTEREST_CARDS,
+  INTEREST_TYPE_LABELS,
+  PAIN_POINTS,
+  QUESTIONS,
+  STARTING_POINTS,
+} from "@/lib/assessment/questionnaire";
+import { computeAssessment } from "@/lib/assessment/scoring";
+import { FLOW } from "@/lib/assessment/ui";
+import type {
+  AssessmentAnswer,
+  Bi,
+  PathType,
+} from "@/lib/assessment/types";
 
 /* ───────────────────────────────────────────────
- *  8 个固定问题（前 6 职业风格 + 后 2 日常有趣）
- *  每个选项 → archetype 加分
+ *  15 屏职业测评
+ *  A 探索型：基本信息 → 方向 → 9 情境题 → 卡点 → 兴趣卡片 → 起点 → 开放题 → 简历 → 报告
+ *  B 目标型：基本信息 → 方向 → 目标岗位 → 9 情境题 → 卡点 → 起点 → 开放题 → 简历 → JD → 报告
+ *  基本信息与方向在 onboarding 完成，本页从情境题开始。
  * ─────────────────────────────────────────────── */
 
-type ArchetypeKey = "commander" | "strategist" | "mediator" | "architect" | "adventurer" | "mentor";
-
-interface QOption {
-  key: string;
-  score: Partial<Record<ArchetypeKey, number>>;
-}
-
-interface FixedQuestion {
-  id: string;
-  options: QOption[];
-}
-
-const FIXED_QUESTIONS: FixedQuestion[] = [
-  {
-    id: "q1_decision",
-    options: [
-      { key: "a", score: { strategist: 3, architect: 2 } },
-      { key: "b", score: { mediator: 3, mentor: 2 } },
-      { key: "c", score: { adventurer: 3, commander: 2 } },
-      { key: "d", score: { architect: 3, strategist: 1 } },
-    ],
-  },
-  {
-    id: "q2_pressure",
-    options: [
-      { key: "a", score: { architect: 3, mentor: 1 } },
-      { key: "b", score: { adventurer: 3, commander: 2 } },
-      { key: "c", score: { mediator: 3, mentor: 2 } },
-      { key: "d", score: { commander: 3, strategist: 2 } },
-    ],
-  },
-  {
-    id: "q3_communication",
-    options: [
-      { key: "a", score: { architect: 3, strategist: 2 } },
-      { key: "b", score: { mediator: 2, strategist: 3 } },
-      { key: "c", score: { adventurer: 3, commander: 1 } },
-      { key: "d", score: { architect: 2, commander: 2, strategist: 1 } },
-    ],
-  },
-  {
-    id: "q4_rhythm",
-    options: [
-      { key: "a", score: { architect: 3, mentor: 1 } },
-      { key: "b", score: { strategist: 2, commander: 2 } },
-      { key: "c", score: { adventurer: 3, commander: 2 } },
-      { key: "d", score: { architect: 2, strategist: 2 } },
-    ],
-  },
-  {
-    id: "q5_team",
-    options: [
-      { key: "a", score: { commander: 4 } },
-      { key: "b", score: { strategist: 4 } },
-      { key: "c", score: { mediator: 4 } },
-      { key: "d", score: { architect: 4 } },
-    ],
-  },
-  {
-    id: "q6_change",
-    options: [
-      { key: "a", score: { commander: 3, adventurer: 2 } },
-      { key: "b", score: { strategist: 4 } },
-      { key: "c", score: { mediator: 3, mentor: 2 } },
-      { key: "d", score: { architect: 3, strategist: 1 } },
-    ],
-  },
-  {
-    id: "q7_weekend",
-    options: [
-      { key: "a", score: { strategist: 3, architect: 2 } },
-      { key: "b", score: { adventurer: 4 } },
-      { key: "c", score: { mediator: 3, mentor: 2 } },
-      { key: "d", score: { mediator: 2, architect: 2 } },
-    ],
-  },
-  {
-    id: "q8_freeday",
-    options: [
-      { key: "a", score: { commander: 3, adventurer: 1 } },
-      { key: "b", score: { strategist: 3, architect: 2 } },
-      { key: "c", score: { mentor: 3, mediator: 2 } },
-      { key: "d", score: { adventurer: 2, mediator: 1, architect: 1 } },
-    ],
-  },
-];
-
-const TOTAL_FIXED_QUESTIONS = FIXED_QUESTIONS.length;
-
-/* ───────────────────────────────────────────────
- *  通用类型 & 工具
- * ─────────────────────────────────────────────── */
-
-type MessageRole = "ai" | "user" | "system";
-
-interface Message {
-  id: string;
-  role: MessageRole;
-  content: string;
-}
-
-type FlowStage =
+type Stage =
   | "welcome"
-  | "questions"  // 固定 8 问
-  | "free_chat"  // 自由发言
-  | "resume"     // 上传简历
-  | "final_note" // 最后的话（如果用户跳过了自由发言，可以在这里补）
+  | "questions"
+  | "pain"
+  | "interests"
+  | "starting"
+  | "open"
+  | "resume"
+  | "jd"
   | "generating";
 
-interface ExploreProfile {
-  // 从 onboarding 继承
-  type: "A" | "B" | null;
+interface ResumeState {
+  fileName: string;
+  storagePath: string;
+  text: string;
+  hasResume: boolean;
+}
+
+interface Basics {
   name: string;
   currentRole: string;
   years: string;
   target: string;
-
-  // 8 问结果
-  answers: Record<string, { label: string; score: Partial<Record<ArchetypeKey, number>> }>;
-
-  // 自由发言 & 简历
-  freeChat: string;
-  resumeFileName: string;
-  resumeStoragePath: string;
-  hasResume: boolean;
-  finalNote: string;
-
-  // 最终人格原型（由 8 问汇总）
-  finalArchetype: ArchetypeKey | null;
-  // 分数明细，展示在报告里
-  archetypeScores: Record<ArchetypeKey, number>;
+  type: PathType;
 }
 
-const emptyProfile = (): ExploreProfile => ({
-  type: null,
-  name: "",
-  currentRole: "",
-  years: "",
-  target: "",
-  answers: {},
-  freeChat: "",
-  resumeFileName: "",
-  resumeStoragePath: "",
-  hasResume: false,
-  finalNote: "",
-  finalArchetype: null,
-  archetypeScores: { commander: 0, strategist: 0, mediator: 0, architect: 0, adventurer: 0, mentor: 0 },
-});
+const TOTAL_QUESTIONS = QUESTIONS.length;
 
-const uid = () => Math.random().toString(36).slice(2, 10);
+const PART: Record<Exclude<Stage, "welcome" | "generating">, { index: number; label: Bi }> = {
+  questions: { index: 1, label: { zh: "情境题", en: "Scenarios" } },
+  pain: { index: 2, label: { zh: "当下的卡点", en: "Current blockers" } },
+  interests: { index: 3, label: { zh: "兴趣线索", en: "Interest signals" } },
+  starting: { index: 4, label: { zh: "你的起点", en: "Your starting point" } },
+  open: { index: 5, label: { zh: "最后一句", en: "One last line" } },
+  resume: { index: 6, label: { zh: "简历", en: "Resume" } },
+  jd: { index: 7, label: { zh: "目标岗位", en: "Target role" } },
+};
 
-const COACH_SYS =
-  "你是'小北 coach'，Pathway 的职业发展教练。性格温暖、有趣、口语化，像朋友一样聊天。先回应用户刚才的回答（共情/肯定/小幽默），然后自然地带出下一个问题。30字以内，不要 markdown，不要标题。";
+const HEADING: Record<Exclude<Stage, "welcome" | "generating">, Bi> = {
+  questions: { zh: "我想先看看你在职场里的第一反应。", en: "Let's start with your first reaction at work." },
+  pain: { zh: "现在最卡你的是什么？", en: "What's blocking you most right now?" },
+  interests: { zh: "你最想做哪 3 件事？", en: "Which 3 things would you most want to do?" },
+  starting: { zh: "你为什么想转？", en: "Why do you want to change?" },
+  open: { zh: "如果下周一不用做现在的工作…", en: "If you didn't have to do your current job next Monday…" },
+  resume: { zh: "要不要让我看看你的简历？", en: "Shall I take a look at your resume?" },
+  jd: { zh: "贴一段真实 JD，我来校准差距。", en: "Paste a real JD and I'll calibrate the gap." },
+};
 
-/* ───────────────────────────────────────────────
- *  简历上传：通过服务端 API（service role key，绕过 RLS）
- * ─────────────────────────────────────────────── */
-
-async function uploadResumeToStorage(
-  file: File,
-  userName: string
-): Promise<{ path: string; name: string } | null> {
+async function uploadResumeFile(
+  file: File
+): Promise<{ path: string; name: string; text: string } | null> {
   if (typeof window === "undefined") return null;
   try {
     const formData = new FormData();
     formData.append("file", file);
-    formData.append("userName", userName || "user");
-    // 延迟注册：匿名上传用 anonId 隔离路径
+    formData.append("source", "diagnosis");
     formData.append("anonId", getAnonId());
 
-    const res = await fetch("/api/resume/upload", {
-      method: "POST",
-      body: formData,
-    });
+    const res = await fetch("/api/resume/upload", { method: "POST", body: formData });
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
       console.warn("[Resume] Upload failed:", res.status, errText);
       return null;
     }
     const data = await res.json();
-    return { path: data.path, name: data.name };
+    return {
+      path: data.path || "",
+      name: data.name || file.name,
+      text: data.extractedText || "",
+    };
   } catch (err) {
     console.warn("[Resume] Upload error:", err);
     return null;
   }
 }
 
-/* ───────────────────────────────────────────────
- *  汇总 8 问 → archetype
- * ─────────────────────────────────────────────── */
-
-function computeArchetype(answers: ExploreProfile["answers"]): {
-  final: ArchetypeKey;
-  scores: Record<ArchetypeKey, number>;
-} {
-  const scores: Record<ArchetypeKey, number> = {
-    commander: 0, strategist: 0, mediator: 0, architect: 0, adventurer: 0, mentor: 0,
-  };
-  Object.values(answers).forEach((a) => {
-    Object.entries(a.score).forEach(([k, v]) => {
-      scores[k as ArchetypeKey] += v || 0;
-    });
-  });
-  // 随机 tiebreak
-  const entries = Object.entries(scores) as [ArchetypeKey, number][];
-  entries.sort((a, b) => b[1] - a[1] + (Math.random() - 0.5) * 0.001);
-  return { final: entries[0][0], scores };
-}
-
-/* ───────────────────────────────────────────────
- *  Page
- * ─────────────────────────────────────────────── */
-
 export default function ExplorePage() {
   const t = useTranslations("explore");
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+        <div className="flex min-h-screen items-center justify-center bg-[#f6f6f7] text-sm text-muted-foreground">
           {t("loading")}
         </div>
       }
@@ -250,39 +133,44 @@ function ExploreInner() {
   const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const onboarded = searchParams.get("onboarded") === "1";
+  const isEn = locale === "en";
+  const L = (text: Bi) => (isEn ? text.en : text.zh);
 
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [stage, setStage] = useState<FlowStage>("welcome");
-  const [resumeConsent, setResumeConsent] = useState(false);
-  const [questionIndex, setQuestionIndex] = useState(0); // 0..8
-  const [profile, setProfile] = useState<ExploreProfile>(() => {
-    // 优先读本地档案：姓名/岗位/年限属于个人信息，不再放进 URL
+  const [basics] = useState<Basics>(() => {
     const stored = getStoredUser();
-    const name = stored?.name || searchParams.get("name") || "";
-    const role = stored?.currentRole || searchParams.get("role") || "";
-    const years = stored?.years || searchParams.get("years") || "";
-    const target = stored?.target || searchParams.get("target") || "";
-    const type = ((stored?.type || searchParams.get("type")) as "A" | "B") || null;
+    const type = (stored?.type || searchParams.get("type") || "A") as PathType;
     return {
-      ...emptyProfile(),
-      name, currentRole: role, years, target, type,
+      name: stored?.name || searchParams.get("name") || "",
+      currentRole: stored?.currentRole || searchParams.get("role") || "",
+      years: stored?.years || searchParams.get("years") || "",
+      target: stored?.target || searchParams.get("target") || "",
+      type: type === "B" ? "B" : "A",
     };
   });
-  const [input, setInput] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [isAdvancing, setIsAdvancing] = useState(false);
-  const initializedRef = useRef(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  // 同步镜像消息列表：用于「上一题」精确回退到该题的提问位置
-  const messagesRef = useRef<Message[]>([]);
-  const questionAnchors = useRef<number[]>([]);
+  const path: PathType = basics.type;
 
-  const questionText = (q: FixedQuestion) => t(`questions.${q.id}.text`);
-  const questionHint = (q: FixedQuestion) => t(`questions.${q.id}.hint`);
-  const optionLabel = (q: FixedQuestion, opt: QOption) => t(`questions.${q.id}.options.${opt.key}`);
+  const [stage, setStage] = useState<Stage>("welcome");
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [pendingOption, setPendingOption] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, AssessmentAnswer>>({});
+  const [painPoints, setPainPoints] = useState<string[]>([]);
+  const [interestCards, setInterestCards] = useState<string[]>([]);
+  const [startingPoint, setStartingPoint] = useState("");
+  const [pendingStarting, setPendingStarting] = useState<string | null>(null);
+  const [openAnswer, setOpenAnswer] = useState("");
+  const [jdText, setJdText] = useState("");
+  const [resume, setResume] = useState<ResumeState>({
+    fileName: "",
+    storagePath: "",
+    text: "",
+    hasResume: false,
+  });
+  const [resumeConsent, setResumeConsent] = useState(false);
+  const [input, setInput] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   const { supported: voiceSupported, listening, interim, toggle: toggleVoice } =
     useVoiceInput({
@@ -290,12 +178,7 @@ function ExploreInner() {
     });
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, isTyping, generating]);
-
-  /* 作答中途刷新/关闭页面时提示，避免误丢答案 */
-  useEffect(() => {
-    if (stage !== "questions" && stage !== "free_chat" && stage !== "final_note") return;
+    if (stage === "welcome" || stage === "generating") return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
@@ -304,388 +187,271 @@ function ExploreInner() {
     return () => window.removeEventListener("beforeunload", handler);
   }, [stage]);
 
-  /* 欢迎 → 直接进入第一题 */
+  /* 切题时回到卡片顶部 */
   useEffect(() => {
-    if (initializedRef.current) return;
-    initializedRef.current = true;
-    const name = profile.name?.trim() ? profile.name : t("chat.greetingFallback");
-    aiSay(t("chat.greeting", { name }));
-    setTimeout(() => {
-      askQuestion(0);
-    }, 800);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    cardRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [questionIndex, stage]);
 
-  const pushMessage = (msg: Omit<Message, "id">) => {
-    const next = [...messagesRef.current, { ...msg, id: uid() }];
-    messagesRef.current = next;
-    setMessages(next);
-  };
+  const currentQuestion = QUESTIONS[questionIndex];
+  const currentOption = currentQuestion?.options.find((o) => o.key === pendingOption);
 
-  const aiSay = async (content: string) => {
-    setIsTyping(true);
-    await new Promise((r) => setTimeout(r, 300 + Math.random() * 250));
-    setIsTyping(false);
-    pushMessage({ role: "ai", content });
-  };
-
-  /** 调用 AI 生成「用户回答回应 + 下一题引入」 */
-  const fetchAIBridge = async (
-    userAnswerLabel: string,
-    nextQuestionText: string,
-    nextQuestionHint: string,
-    questionNo: number,
-  ): Promise<string> => {
-    const ctx = [
-      profile.name ? `用户叫${profile.name}` : "",
-      profile.currentRole ? `现在做${profile.currentRole}` : "",
-      profile.years ? `工作${profile.years}` : "",
-      profile.target ? `想转${profile.target}` : "",
-    ].filter(Boolean).join("，");
-    const prompt = `用户背景：${ctx || "未知"}。
-用户对第 ${questionNo} 题的回答是：「${userAnswerLabel}」。
-下一题是：「${nextQuestionText}」（${nextQuestionHint}）。
-要求：先 1 句话共情/肯定用户的回答，然后自然地问出下一题。整体 30 字以内，口语化。`;
-
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: [{ role: "user", content: prompt }],
-          systemPrompt: COACH_SYS,
-          maxTokens: 100,
-          locale,
-        }),
-      });
-      if (!res.ok) throw new Error("API error");
-      const data = await res.json();
-      let content = (data.content || "").trim()
-        .replace(/[#*`>_~\-]/g, "").replace(/\n+/g, " ").replace(/\s+/g, " ").trim();
-      if (content.length > 60) content = content.slice(0, 60);
-      return content;
-    } catch {
-      return "";
-    }
-  };
-
-  const askQuestion = (index: number) => {
-    const q = FIXED_QUESTIONS[index];
-    if (!q) return;
-    questionAnchors.current[index] = messagesRef.current.length;
-    setQuestionIndex(index);
-    setStage("questions");
-  };
-
-  /** 上一题：回退到该题提问处，重答会覆盖原答案（answers 以 question id 为键） */
   const goBackQuestion = () => {
-    if (stage !== "questions" || questionIndex === 0 || isAdvancing) return;
+    if (questionIndex === 0) return;
     const prev = questionIndex - 1;
-    const anchor = questionAnchors.current[prev];
-    if (typeof anchor === "number") {
-      messagesRef.current = messagesRef.current.slice(0, anchor);
-      setMessages(messagesRef.current);
-    }
+    setAnswers((old) => {
+      const next = { ...old };
+      QUESTIONS.slice(prev).forEach((q) => delete next[q.id]);
+      return next;
+    });
     setQuestionIndex(prev);
-    // 清掉该题及之后已记录的答案，重答时覆盖而不是残留旧答案
-    setProfile((p) => {
-      const next = { ...p.answers };
-      FIXED_QUESTIONS.slice(prev).forEach((q) => delete next[q.id]);
-      return { ...p, answers: next };
+    setPendingOption(null);
+  };
+
+  const confirmAnswer = () => {
+    if (!currentQuestion || !currentOption) return;
+    const answer: AssessmentAnswer = {
+      option: currentOption.key,
+      label: L(currentOption.label),
+      score: currentOption.score,
+      style: currentOption.style,
+    };
+    setAnswers((prev) => ({ ...prev, [currentQuestion.id]: answer }));
+    track(EVENTS.quizAnswer, {
+      q: questionIndex + 1,
+      option: currentOption.key,
+      question_id: currentQuestion.id,
+    });
+    if (questionIndex + 1 < TOTAL_QUESTIONS) {
+      setQuestionIndex(questionIndex + 1);
+      setPendingOption(null);
+    } else {
+      setStage("pain");
+    }
+  };
+
+  const togglePainPoint = (id: string) => {
+    setPainPoints((prev) => {
+      if (prev.includes(id)) return prev.filter((p) => p !== id);
+      if (prev.length >= 2) return prev;
+      return [...prev, id];
     });
   };
 
-  /** 用户选择了 8 问中的一个选项 */
-  const selectAnswer = async (qIndex: number, optIndex: number) => {
-    if (isAdvancing) return;
-    const q = FIXED_QUESTIONS[qIndex];
-    if (!q) return;
-    const option = q.options[optIndex];
-    const label = optionLabel(q, option);
+  const toggleInterestCard = (id: string) => {
+    setInterestCards((prev) => {
+      if (prev.includes(id)) return prev.filter((c) => c !== id);
+      if (prev.length >= 3) return prev;
+      return [...prev, id];
+    });
+  };
 
-    setIsAdvancing(true);
-    track(EVENTS.quizAnswer, { q: qIndex + 1, option: optIndex, question_id: q.id });
-    try {
-      // 保存答案
-      const newAnswers = {
-        ...profile.answers,
-        [q.id]: { label, score: option.score },
-      };
-      setProfile((p) => ({ ...p, answers: newAnswers }));
-      pushMessage({ role: "user", content: label });
-
-      // 判断是不是最后一题
-      const isLast = qIndex >= TOTAL_FIXED_QUESTIONS - 1;
-
-      // AI 先回应，再引入下一阶段
-      if (isLast) {
-        // 最后一个选择题回答完 → 进入自由发言，提一个有指向性的问题
-        const ctx = [
-          profile.name ? `用户叫${profile.name}` : "",
-          profile.currentRole ? `现在做${profile.currentRole}` : "",
-          profile.years ? `工作${profile.years}` : "",
-          profile.target ? `想转${profile.target}` : "",
-        ].filter(Boolean).join("，");
-        const bridgePrompt = `用户背景：${ctx || "未知"}。
-用户刚完成了8道性格选择题，最后一题的回答是：「${label}」。
-现在要进入自由发言环节。请提一个有指向性的、和职业转型相关的开放问题，让用户可以具体回答。
-比如："如果现在有一个转型的机会摆在你面前，你最担心的是什么？"或者"回想一下你工作中最有成就感的一件事，是什么让你印象深刻？"或者"如果要在3个月内开始转型，你觉得最大的阻碍会是什么？"
-要求：只问这一个问题，口语化，35字以内。不要说"随便聊聊"之类的话。`;
-        let bridge = "";
-        try {
-          const res = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              messages: [{ role: "user", content: bridgePrompt }],
-              systemPrompt: COACH_SYS,
-              maxTokens: 100,
-              locale,
-            }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            bridge = (data.content || "").trim()
-              .replace(/[#*`>_~\-]/g, "").replace(/\n+/g, " ").replace(/\s+/g, " ").trim();
-            if (bridge.length > 70) bridge = bridge.slice(0, 70);
-          }
-        } catch { /* ignore */ }
-        aiSay(bridge || t("chat.afterQuestions"));
-        // 汇总 archetype
-        const { final, scores } = computeArchetype(newAnswers);
-        setProfile((p) => ({ ...p, finalArchetype: final, archetypeScores: scores }));
-        setStage("free_chat");
-      } else {
-        const nextQ = FIXED_QUESTIONS[qIndex + 1];
-        const bridge = await fetchAIBridge(
-          label,
-          questionText(nextQ),
-          questionHint(nextQ),
-          qIndex + 1,
-        );
-        await aiSay(bridge || questionText(nextQ));
-        askQuestion(qIndex + 1);
-      }
-    } finally {
-      setIsAdvancing(false);
+  const afterResume = (next: ResumeState) => {
+    if (path === "B") {
+      setStage("jd");
+    } else {
+      beginGenerate({ resumeOverride: next });
     }
   };
 
-  /** 自由发言：提交文字 */
-  const submitFreeChat = async () => {
-    const text = input.trim();
-    if (!text || isAdvancing) return;
-    setIsAdvancing(true);
-    try {
-      pushMessage({ role: "user", content: text });
-      setProfile((p) => ({
-        ...p,
-        freeChat: p.freeChat ? p.freeChat + "\n" + text : text,
-      }));
-      setInput("");
-      // AI 回应一句，然后引导到简历
-      aiSay(t("chat.freeChatDone"));
-      setStage("resume");
-    } finally {
-      setIsAdvancing(false);
-    }
-  };
-
-  const skipFreeChat = () => {
-    if (isAdvancing) return;
-    pushMessage({ role: "user", content: t("chat.skipFreeChatUser") });
-    aiSay(t("chat.skipFreeChatAi"));
-    setStage("resume");
-  };
-
-  /** 简历上传 */
   const handleFileUpload = async (file: File) => {
-    if (isAdvancing || !file) return;
-    setIsAdvancing(true);
+    if (uploading || !file) return;
+    setUploading(true);
     try {
-      // 通过服务端 API 上传到 Supabase Storage
-      const up = await uploadResumeToStorage(file, profile.name);
-      if (up?.path) {
-        setProfile((p) => ({
-          ...p,
-          hasResume: true,
-          resumeFileName: file.name,
-          resumeStoragePath: up.path,
-        }));
-        pushMessage({ role: "user", content: t("chat.resumeUploadedUser", { name: file.name }) });
-        aiSay(t("chat.resumeUploadedAi"));
-      } else {
-        // 上传失败：不阻塞流程，但告知用户
-        setProfile((p) => ({
-          ...p,
-          hasResume: false,
-          resumeFileName: file.name,
-          resumeStoragePath: "",
-        }));
-        pushMessage({ role: "user", content: t("chat.resumeSelectedUser", { name: file.name }) });
-        aiSay(t("chat.resumeFailedAi"));
-      }
-      setStage("final_note");
+      const up = await uploadResumeFile(file);
+      const next: ResumeState = up
+        ? {
+            fileName: up.name || file.name,
+            storagePath: up.path,
+            text: up.text,
+            hasResume: Boolean(up.path || up.text),
+          }
+        : { fileName: file.name, storagePath: "", text: "", hasResume: false };
+      setResume(next);
+      afterResume(next);
     } finally {
-      setIsAdvancing(false);
+      setUploading(false);
     }
   };
 
-  const skipResume = () => {
-    if (isAdvancing) return;
-    pushMessage({ role: "user", content: t("chat.skipResumeUser") });
-    aiSay(t("chat.skipResumeAi"));
-    setStage("final_note");
-  };
-
-  /** 最后的留言（选填）→ 直接生成报告 */
-  const submitFinal = async () => {
+  const submitJd = () => {
     const text = input.trim();
-    if (text) pushMessage({ role: "user", content: text });
-    setProfile((p) => ({
-      ...p,
-      finalNote: text ? (p.finalNote ? p.finalNote + "\n" + text : text) : p.finalNote,
-    }));
     setInput("");
-    beginGenerate();
+    setJdText(text);
+    beginGenerate({ jdOverride: text });
   };
 
-  const skipFinal = () => beginGenerate();
+  /* 生成报告：把结构化测评落本地，再跳转报告页 */
+  const beginGenerate = (opts?: { resumeOverride?: ResumeState; jdOverride?: string }) => {
+    if (generating) return;
+    const finalResume = opts?.resumeOverride ?? resume;
+    const finalJd = opts?.jdOverride ?? jdText;
 
-  /* 生成报告 */
-  const beginGenerate = () => {
-    setStage("generating");
     setGenerating(true);
-    pushMessage({ role: "system", content: t("chat.generating") });
+    setStage("generating");
 
-    setTimeout(async () => {
-      // 汇总 archetype（万一有 bug 没算）
-      let archetype = profile.finalArchetype;
-      let scores = profile.archetypeScores;
-      if (!archetype) {
-        const r = computeArchetype(profile.answers);
-        archetype = r.final;
-        scores = r.scores;
-      }
-      const personalityTag = `archetype:${archetype}`;
+    setTimeout(() => {
+      const assessment = computeAssessment({
+        path,
+        answers,
+        painPoints,
+        interestCards,
+        startingPoint,
+        openAnswer,
+        target: path === "B" ? basics.target : undefined,
+      });
 
-      // 构建 StoredUser（含 8 问选择详情、简历路径、最终留言）
+      const primarySkills =
+        assessment.directions
+          .find((d) => d.priority === "primary")
+          ?.skills.map((s) => s.zh)
+          .join("、") ?? "";
+      const interestText = assessment.interestTypes
+        .map((k) => INTEREST_TYPE_LABELS[k].zh)
+        .join("、");
+
       const now = Date.now();
-      const userData: StoredUser & { exploreDetail?: any } = {
-        id: undefined as any,
-        name: profile.name,
-        currentRole: profile.currentRole,
-        years: profile.years,
-        skills: "", // 报告里再生成
-        interests: "",
-        target: profile.target,
-        type: profile.type,
-        personality: personalityTag,
-        coachNote: [profile.freeChat, profile.finalNote].filter(Boolean).join("\n") || "",
-        resumeFileName: profile.resumeFileName,
-        resumeStoragePath: profile.resumeStoragePath,
+      const userData: StoredUser = {
+        name: basics.name,
+        currentRole: basics.currentRole,
+        years: basics.years,
+        skills: primarySkills,
+        interests: interestText,
+        target: path === "B" ? basics.target : "",
+        type: path,
+        personality: `assessment:${assessment.typeKey}`,
+        coachNote: openAnswer.trim(),
+        resumeFileName: finalResume.fileName,
+        resumeStoragePath: finalResume.storagePath,
+        resumeText: finalResume.text,
+        jdText: finalJd,
+        exploreDetail: {
+          assessment,
+          answers: Object.fromEntries(
+            Object.entries(answers).map(([id, a]) => [id, a.label])
+          ),
+          openAnswer,
+        },
         createdAt: now,
         updatedAt: now,
-        exploreDetail: {
-          answers: Object.fromEntries(
-            Object.entries(profile.answers).map(([k, v]) => [k, v.label])
-          ),
-          archetypeScores: scores,
-        },
       };
 
-      // 先存 localStorage
       storeUser(userData);
 
-      // 同步到 Supabase
-      try {
-        const userId = await syncUserToSupabase(userData);
-        if (userId) {
-          userData.id = userId as any;
-          console.info("[Pathway] User synced:", userId);
+      (async () => {
+        try {
+          const userId = await syncUserToSupabase(userData);
+          if (userId) console.info("[Pathway] User synced:", userId);
+        } catch (err) {
+          console.warn("[Pathway] Supabase sync failed:", err);
         }
-      } catch (err) {
-        console.warn("[Pathway] Supabase sync failed:", err);
-      }
+      })();
 
-      // 带参数跳 report 页（报告页还会读 localStorage 更完整的详情）
       const params = new URLSearchParams({
-        type: profile.type || "A",
-        name: profile.name,
-        role: profile.currentRole,
-        years: profile.years,
-        personality: personalityTag,
-        archetype: archetype,
+        type: path,
+        name: basics.name,
+        role: basics.currentRole,
+        years: basics.years,
+        personality: `assessment:${assessment.typeKey}`,
       });
-      if (profile.target) params.set("target", profile.target);
-      if (profile.freeChat || profile.finalNote)
-        params.set("note", [profile.freeChat, profile.finalNote].filter(Boolean).join(" "));
-      if (profile.resumeStoragePath) params.set("resume", profile.resumeStoragePath);
-      track(EVENTS.quizComplete, { archetype, has_note: Boolean(profile.freeChat || profile.finalNote) });
-      router.push(`/report?${params.toString()}`);
-    }, 1600);
+      if (basics.target) params.set("target", basics.target);
+
+      track(EVENTS.quizComplete, {
+        type: path,
+        archetype: assessment.typeKey,
+        brightest: assessment.brightest,
+        worst: assessment.toLight,
+        work_style: assessment.workStyle,
+        has_resume: finalResume.hasResume,
+        has_jd: Boolean(finalJd),
+      });
+
+      setTimeout(() => router.push(`/report?${params.toString()}`), 600);
+    }, 900);
   };
 
-  /* ─── 渲染 ─── */
+  /* ─── 进度 ─── */
 
-  const lastMsg = messages[messages.length - 1];
-  const currentQ = FIXED_QUESTIONS[questionIndex];
-
-  const showOptions = stage === "questions" && currentQ && !isAdvancing && lastMsg?.role === "ai";
-
-  const showFreeInput =
-    (stage === "free_chat" || stage === "final_note") && !isAdvancing && lastMsg?.role === "ai";
-
-  const showResumeButtons = stage === "resume" && !isAdvancing && lastMsg?.role === "ai";
+  const hasInterests = path === "A";
+  const hasJd = path === "B";
+  const totalScreens = TOTAL_QUESTIONS + 1 + (hasInterests ? 1 : 0) + 1 + 1 + 1 + (hasJd ? 1 : 0);
 
   const progressPct = useMemo(() => {
     if (stage === "welcome") return 0;
-    if (stage === "questions") return Math.round(((questionIndex + 1) / (TOTAL_FIXED_QUESTIONS + 3)) * 100);
-    if (stage === "free_chat") return Math.round(((TOTAL_FIXED_QUESTIONS + 1) / (TOTAL_FIXED_QUESTIONS + 3)) * 100);
-    if (stage === "resume") return Math.round(((TOTAL_FIXED_QUESTIONS + 2) / (TOTAL_FIXED_QUESTIONS + 3)) * 100);
-    if (stage === "final_note") return 92;
-    return 100;
-  }, [stage, questionIndex]);
+    if (stage === "generating") return 100;
+    let done = 0;
+    if (stage === "questions") done = questionIndex;
+    else if (stage === "pain") done = TOTAL_QUESTIONS;
+    else if (stage === "interests") done = TOTAL_QUESTIONS + 1;
+    else if (stage === "starting") done = TOTAL_QUESTIONS + 1 + (hasInterests ? 1 : 0);
+    else if (stage === "open") done = TOTAL_QUESTIONS + 2 + (hasInterests ? 1 : 0);
+    else if (stage === "resume") done = TOTAL_QUESTIONS + 3 + (hasInterests ? 1 : 0);
+    else if (stage === "jd") done = TOTAL_QUESTIONS + 4 + (hasInterests ? 1 : 0);
+    return Math.round(Math.min(1, done / totalScreens) * 100);
+  }, [stage, questionIndex, hasInterests, totalScreens]);
+
+  const part = stage !== "welcome" && stage !== "generating" ? PART[stage] : null;
+  const heading = stage !== "welcome" && stage !== "generating" ? HEADING[stage] : null;
+
+  const pager = useMemo(() => {
+    if (stage === "questions") return `${questionIndex + 1} / ${TOTAL_QUESTIONS}`;
+    if (stage === "pain") return "1 / 1";
+    if (stage === "interests") return `${interestCards.length} / 3`;
+    if (stage === "starting") return "1 / 1";
+    return "";
+  }, [stage, questionIndex, interestCards.length]);
+
+  /* ─── 选项行 ─── */
+  const optionRow = (
+    key: string,
+    label: string,
+    active: boolean,
+    onClick: () => void,
+    index: number
+  ) => (
+    <button
+      key={key}
+      onClick={onClick}
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+        active ? "bg-brand-light/70 text-brand" : "text-foreground hover:bg-black/[0.035]"
+      }`}
+    >
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium ${
+          active ? "bg-brand text-white" : "bg-muted text-muted-foreground"
+        }`}
+      >
+        {String.fromCharCode(65 + index)}
+      </span>
+      <span className="text-sm leading-relaxed">{label}</span>
+    </button>
+  );
 
   return (
-    <div className="flex h-screen flex-col bg-background">
-      {/* Header + progress */}
-      <header className="border-b border-border bg-white/80 backdrop-blur">
-        <div className="h-1 w-full bg-brand-border">
-          <div
-            className="h-full bg-brand transition-all duration-500 ease-out"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-4 py-3">
+    <div className="min-h-screen bg-[#f6f6f7]">
+      {/* 极简头部 */}
+      <header className="sticky top-0 z-10 border-b border-black/[0.04] bg-[#f6f6f7]/85 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-[720px] items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="text-base">🧭</span>
-            <span className="font-semibold text-brand text-sm">{t("header.title")}</span>
-            <span className="rounded-full bg-brand-light px-2 py-0.5 text-[10px] text-muted-foreground">
-              {stage === "questions"
-                ? locale === "zh"
-                  ? `第 ${questionIndex + 1} 题 / 共 ${TOTAL_FIXED_QUESTIONS} 题`
-                  : `Question ${questionIndex + 1} of ${TOTAL_FIXED_QUESTIONS}`
-                : stage === "free_chat"
-                ? t("header.stage.freeChat")
-                : stage === "resume"
-                ? t("header.stage.resume")
-                : stage === "final_note"
-                ? t("header.stage.finalNote")
-                : ""}
-            </span>
+            <span className="text-sm font-semibold text-brand">{t("header.title")}</span>
           </div>
           <div className="flex items-center gap-3">
+            <span className="hidden text-[11px] text-muted-foreground sm:inline">
+              {stage === "questions"
+                ? t("header.question", { current: questionIndex + 1, total: TOTAL_QUESTIONS })
+                : part
+                ? `${isEn ? "Part" : "第"} ${part.index} ${isEn ? "" : "部分"}`
+                : ""}
+            </span>
             <LocaleSwitcher />
             <button
               onClick={() => {
-                const started = stage !== "welcome";
                 if (
-                  started &&
+                  stage !== "welcome" &&
                   !window.confirm(
-                    locale === "zh"
-                      ? "离开后本次作答不会保存，确定退出吗？"
-                      : "Your answers won't be saved if you leave now. Leave anyway?"
+                    isEn
+                      ? "Your answers won't be saved if you leave now. Leave anyway?"
+                      : "离开后本次作答不会保存，确定退出吗？"
                   )
                 ) {
                   return;
@@ -698,229 +464,393 @@ function ExploreInner() {
             </button>
           </div>
         </div>
+        <div className="h-px w-full bg-black/[0.05]">
+          <div
+            className="h-full bg-brand transition-all duration-500 ease-out"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
       </header>
 
-      {/* 匿名采集前置告知：AI 生成 + 数据出境 */}
-      <div className="border-b border-amber-200/80 bg-amber-50/80 px-4 py-2 text-center text-[11px] leading-5 text-amber-800">
-        <p>{t("disclosure.ai")}</p>
-      </div>
+      <main className="mx-auto flex w-full max-w-[720px] flex-col items-center px-4 py-8 sm:py-12">
+        <div
+          ref={cardRef}
+          className="w-full max-w-[560px] overflow-hidden rounded-[28px] border border-black/[0.05] bg-white p-6 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.25)] sm:p-8"
+        >
+          {/* 顶部光球 + 标题 */}
+          <div className="flex flex-col items-center text-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-sky-100 via-rose-50 to-indigo-100 shadow-inner">
+              <span className="text-2xl">✦</span>
+            </div>
+            {stage === "welcome" ? (
+              <>
+                <p className="mt-5 text-sm font-medium text-foreground">{t("chat.greeting", { name: basics.name.trim() || t("chat.greetingFallback") })}</p>
+                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                  {isEn ? "About 4 minutes. No right answers." : "大约 4 分钟，没有对错。"}
+                </p>
+                <button
+                  onClick={() => setStage("questions")}
+                  className="mt-6 rounded-full bg-brand px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-hover"
+                >
+                  {isEn ? "I'm ready" : "准备好了"}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="mt-5 text-[11px] font-medium tracking-wide text-muted-foreground">
+                  {part ? `${isEn ? "PART" : "第"} ${part.index}${isEn ? " · " : " 部分 · "}${L(part.label)}` : ""}
+                </p>
+                <h1 className="mt-1 text-[17px] font-semibold leading-relaxed text-foreground">
+                  {heading ? L(heading) : ""}
+                </h1>
+              </>
+            )}
+          </div>
 
-      {/* 消息滚动区 */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-4 sm:px-4">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
-          {messages.map((m) => (
-            <MessageBubble key={m.id} message={m} />
-          ))}
-          {isTyping && (
-            <div className="flex items-center gap-2 self-start rounded-xl bg-brand-light px-3 py-2 text-muted-foreground">
-              <TypingDots />
+          {/* 欢迎页结束 */}
+          {stage === "welcome" && (
+            <div className="mt-7 flex items-center justify-center gap-4 text-[11px] text-muted-foreground">
+              <span>🌱 {isEn ? "No right answers" : "没有对错"}</span>
+              <span>⏱ {isEn ? "~4 min" : "约 4 分钟"}</span>
+              <span>🔒 {isEn ? "Resume optional" : "简历可选"}</span>
             </div>
           )}
-          {generating && !isTyping && (
-            <div className="mx-auto mt-4 flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-white px-8 py-8 text-center">
-              <div className="flex gap-1.5">
-                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand [animation-delay:-0.3s]"></span>
-                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand [animation-delay:-0.15s]"></span>
-                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand"></span>
-              </div>
-              <div className="text-sm font-medium text-brand">{t("chat.generatingBanner")}</div>
-            </div>
-          )}
-        </div>
-      </div>
 
-      {/* 底部交互区 */}
-      <div className="border-t border-border bg-white">
-        <div className="mx-auto w-full max-w-3xl px-3 py-3 sm:px-4">
-          {/* 选项 UI：2x2 网格，和 onboarding 风格对齐 */}
-          {showOptions && currentQ && (
-            <div className="mb-2">
-              <div className="mb-3 flex items-baseline justify-between gap-3">
-                <h3 className="text-base font-semibold tracking-tight text-brand">
-                  {questionText(currentQ)}
-                </h3>
-                {questionIndex > 0 && (
-                  <Button
-                    variant="secondary"
-                    onClick={goBackQuestion}
-                    disabled={isAdvancing}
-                    className="shrink-0 rounded-full px-3"
-                  >
-                    ← {locale === "zh" ? "上一题" : "Previous"}
-                  </Button>
-                )}
+          {/* 题目卡片 */}
+          {stage !== "welcome" && stage !== "generating" && (
+            <div className="mt-6 rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4">
+              {/* 内部标题栏 */}
+              <div className="mb-4 flex items-center justify-between text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <span className="text-[10px]">▤</span>
+                  {part ? L(part.label) : ""}
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  {stage === "questions" && (
+                    <button
+                      onClick={goBackQuestion}
+                      disabled={questionIndex === 0}
+                      className="rounded px-1 text-sm leading-none text-muted-foreground transition-colors hover:text-brand disabled:opacity-30"
+                      aria-label={isEn ? "Previous question" : "上一题"}
+                    >
+                      ‹
+                    </button>
+                  )}
+                  <span className="tabular-nums">{pager}</span>
+                  <span className="text-sm leading-none opacity-30">›</span>
+                </span>
               </div>
-              <p className="mb-3 text-xs text-muted-foreground">{questionHint(currentQ)}</p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {currentQ.options.map((opt, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => selectAnswer(questionIndex, idx)}
-                    className="group rounded-2xl border border-border bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:border-brand-border hover:shadow-sm active:translate-y-0"
-                  >
-                    <div className="mb-1 flex items-center gap-2">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-light text-[10px] font-semibold text-brand group-hover:bg-brand group-hover:text-white">
-                        {String.fromCharCode(65 + idx)}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-brand leading-relaxed">
-                      {optionLabel(currentQ, opt)}
+
+              {/* 情境题 */}
+              {stage === "questions" && currentQuestion && (
+                <>
+                  <p className="mb-3 text-sm font-semibold text-foreground">{L(currentQuestion.text)}</p>
+                  <div className="space-y-0.5">
+                    {currentQuestion.options.map((opt, idx) =>
+                      optionRow(opt.key, L(opt.label), pendingOption === opt.key, () => setPendingOption(opt.key), idx)
+                    )}
+                  </div>
+                  <div className="mt-4 flex items-center justify-between">
+                    <span className="text-[11px] text-muted-foreground">{L(currentQuestion.hint)}</span>
+                    <button
+                      onClick={confirmAnswer}
+                      disabled={!pendingOption}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 卡点 */}
+              {stage === "pain" && (
+                <>
+                  <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.pain.title)}</p>
+                  <p className="mb-3 text-[11px] text-muted-foreground">{L(FLOW.pain.hint)}</p>
+                  <div className="space-y-0.5">
+                    {PAIN_POINTS.map((p, idx) => {
+                      const active = painPoints.includes(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          onClick={() => togglePainPoint(p.id)}
+                          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                            active ? "bg-brand-light/70 text-brand" : "text-foreground hover:bg-black/[0.035]"
+                          }`}
+                        >
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                              active ? "bg-brand text-white" : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {active ? "✓" : String.fromCharCode(65 + idx)}
+                          </span>
+                          <span className="text-sm leading-relaxed">{L(p.label)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 flex items-center justify-between">
+                    <span className="text-[11px] text-muted-foreground">
+                      {isEn ? `${painPoints.length}/2 selected` : `已选 ${painPoints.length}/2`}
+                    </span>
+                    <button
+                      onClick={() => setStage(path === "A" ? "interests" : "starting")}
+                      disabled={painPoints.length === 0}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 兴趣卡片 */}
+              {stage === "interests" && (
+                <>
+                  <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.interests.title)}</p>
+                  <p className="mb-3 text-[11px] text-muted-foreground">{L(FLOW.interests.hint)}</p>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {INTEREST_CARDS.map((card) => {
+                      const active = interestCards.includes(card.id);
+                      return (
+                        <button
+                          key={card.id}
+                          onClick={() => toggleInterestCard(card.id)}
+                          className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                            active
+                              ? "border-brand/30 bg-brand-light/70 text-brand"
+                              : "border-black/[0.05] bg-white text-foreground hover:border-black/10"
+                          }`}
+                        >
+                          <span className="text-[10px] text-muted-foreground">
+                            {L(INTEREST_TYPE_LABELS[card.type])}
+                          </span>
+                          <p className="mt-0.5 text-[13px] leading-relaxed">{L(card.label)}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 flex items-center justify-between">
+                    <span className="text-[11px] text-muted-foreground">
+                      {isEn ? `${interestCards.length}/3 selected` : `已选 ${interestCards.length}/3`}
+                    </span>
+                    <button
+                      onClick={() => setStage("starting")}
+                      disabled={interestCards.length !== 3}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 起点 */}
+              {stage === "starting" && (
+                <>
+                  <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.starting.title)}</p>
+                  <p className="mb-3 text-[11px] text-muted-foreground">{L(FLOW.starting.hint)}</p>
+                  <div className="space-y-0.5">
+                    {STARTING_POINTS.map((p, idx) => {
+                      const active = pendingStarting === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          onClick={() => setPendingStarting(p.id)}
+                          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                            active ? "bg-brand-light/70 text-brand" : "text-foreground hover:bg-black/[0.035]"
+                          }`}
+                        >
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                              active ? "bg-brand text-white" : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {String.fromCharCode(65 + idx)}
+                          </span>
+                          <span className="text-sm leading-relaxed">{L(p.label)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      onClick={() => {
+                        if (!pendingStarting) return;
+                        setStartingPoint(pendingStarting);
+                        setStage("open");
+                      }}
+                      disabled={!pendingStarting}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 开放题 */}
+              {stage === "open" && (
+                <>
+                  <p className="text-sm font-semibold text-foreground">{L(FLOW.open.intro)}</p>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{L(FLOW.open.hint)}</p>
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      onClick={() => setStage("resume")}
+                      className="text-xs text-muted-foreground transition-colors hover:text-brand"
+                    >
+                      {L(FLOW.open.skip)}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 简历 */}
+              {stage === "resume" && (
+                <>
+                  <p className="text-sm font-semibold text-foreground">{L(FLOW.resume.intro)}</p>
+                  <label className="mt-3 flex items-start gap-2 rounded-xl border border-black/[0.06] bg-white px-3 py-2.5 text-[11px] leading-5 text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={resumeConsent}
+                      onChange={(e) => setResumeConsent(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-brand)]"
+                    />
+                    <span>{t("resume.consent")}</span>
+                  </label>
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.doc,.docx,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleFileUpload(file);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={!resumeConsent || uploading}
+                      className="flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      <span>📎</span>
+                      {uploading
+                        ? isEn
+                          ? "Uploading…"
+                          : "正在上传…"
+                        : L(FLOW.resume.upload)}
+                    </button>
+                    <button
+                      onClick={() => afterResume(resume)}
+                      disabled={uploading}
+                      className="rounded-xl border border-black/[0.08] bg-white px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                    >
+                      {L(FLOW.resume.later)}
+                    </button>
+                  </div>
+                  {resume.fileName && (
+                    <p className="mt-3 text-[11px] text-muted-foreground">
+                      {t("resume.selected", { name: resume.fileName })}
+                      {resume.text ? ` · ${L(FLOW.resume.parsed).replace("{count}", String(resume.text.replace(/\s/g, "").length))}` : ""}
                     </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+                  )}
+                </>
+              )}
 
-          {/* 自由发言 / 最后留言 input */}
-          {showFreeInput && (
-            <div className="space-y-2">
-              <p className="text-xs text-muted-foreground">
-                {stage === "free_chat"
-                  ? t("input.freeChatHint")
-                  : t("input.finalNoteHint")}
-              </p>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  stage === "free_chat" ? submitFreeChat() : submitFinal();
-                }}
-                className="flex items-end gap-2 rounded-xl border border-border bg-muted p-1.5 focus-within:border-brand"
-              >
-                {voiceSupported && (
-                  <VoiceButton
-                    listening={listening}
-                    supported={voiceSupported}
-                    onClick={toggleVoice}
+              {/* JD */}
+              {stage === "jd" && (
+                <>
+                  <p className="text-sm font-semibold text-foreground">{L(FLOW.jd.title)}</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{L(FLOW.jd.hint)}</p>
+                  <textarea
+                    rows={5}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder={t("input.placeholderJd")}
+                    className="mt-3 w-full resize-y rounded-xl border border-black/[0.08] bg-white p-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-brand"
                   />
-                )}
-                <textarea
-                  rows={1}
-                  value={input + (interim ? " " + interim : "")}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      stage === "free_chat" ? submitFreeChat() : submitFinal();
+                  <div className="mt-4 flex items-center justify-between">
+                    <button
+                      onClick={() => beginGenerate({ jdOverride: "" })}
+                      className="text-xs text-muted-foreground transition-colors hover:text-brand"
+                    >
+                      {L(FLOW.jd.skip)}
+                    </button>
+                    <button
+                      onClick={submitJd}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white"
+                    >
+                      {L(FLOW.jd.submit)} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* 底部输入 dock：开放题 */}
+          {stage === "open" && (
+            <div className="mt-3 flex items-end gap-2 rounded-2xl border border-black/[0.07] bg-white p-2 focus-within:border-brand">
+              {voiceSupported && (
+                <button
+                  onClick={toggleVoice}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base transition-colors ${
+                    listening ? "bg-brand text-white" : "bg-muted text-muted-foreground hover:text-brand"
+                  }`}
+                  aria-label={isEn ? "Voice input" : "语音输入"}
+                  title={isEn ? "Voice input" : "语音输入"}
+                >
+                  🎙
+                </button>
+              )}
+              <textarea
+                rows={1}
+                value={input + (interim ? " " + interim : "")}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    if (!input.trim()) {
+                      setStage("resume");
+                      return;
                     }
-                  }}
-                  placeholder={
-                    listening
-                      ? t("input.placeholderListening")
-                      : stage === "free_chat"
-                      ? t("input.placeholderFreeChat")
-                      : t("input.placeholderFinalNote")
+                    setOpenAnswer(input.trim());
+                    setInput("");
+                    setStage("resume");
                   }
-                  className="flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-brand outline-none placeholder:text-muted-foreground"
-                />
-                <Button type="submit" className="rounded-lg px-3">
-                  {t("input.send")}
-                </Button>
-              </form>
-              <div className="flex justify-end">
-                <Button
-                  variant="ghost"
-                  onClick={stage === "free_chat" ? skipFreeChat : skipFinal}
-                  className="text-muted-foreground underline-offset-2 hover:underline"
-                >
-                  {t("input.skip")}
-                </Button>
-              </div>
+                }}
+                placeholder={
+                  listening ? t("input.placeholderListening") : t("input.placeholderOpen")
+                }
+                className="max-h-32 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              />
+              <button
+                onClick={() => {
+                  if (!input.trim()) {
+                    setStage("resume");
+                    return;
+                  }
+                  setOpenAnswer(input.trim());
+                  setInput("");
+                  setStage("resume");
+                }}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-sm text-white"
+                aria-label={isEn ? "Send" : "发送"}
+              >
+                ↑
+              </button>
             </div>
           )}
 
-          {/* 简历上传按钮 */}
-          {stage === "resume" && isAdvancing && (
-            <div className="flex items-center gap-2 rounded-xl border border-brand-border bg-brand-soft px-3 py-2 text-xs text-brand">
-              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand-border border-t-brand" />
-              {t("resume.uploading")}
-            </div>
-          )}
-
-          {showResumeButtons && (
-            <div className="space-y-2">
-              <p className="text-xs text-muted-foreground">
-                {t("resume.hint")}
-              </p>
-              <label className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-[11px] leading-5 text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={resumeConsent}
-                  onChange={(e) => setResumeConsent(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-brand)]"
-                />
-                <span>{t("resume.consent")}</span>
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.doc,.docx,.txt"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleFileUpload(file);
-                  }}
-                />
-                <Button
-                  variant="secondary"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={!resumeConsent}
-                  className="rounded-full border-brand bg-brand-light text-brand hover:bg-brand hover:text-white disabled:opacity-50"
-                >
-                  {t("resume.upload")}
-                </Button>
-                <Button
-                  variant="secondary"
-                  onClick={skipResume}
-                  className="rounded-full"
-                >
-                  {t("resume.later")}
-                </Button>
-                {profile.resumeFileName && (
-                  <span className="self-center text-xs text-muted-foreground">
-                    {t("resume.selected", { name: profile.resumeFileName })}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
+          <p className="mt-6 text-center text-[10px] leading-relaxed text-muted-foreground">
+            {t("disclosure.ai")}
+          </p>
         </div>
-      </div>
+      </main>
     </div>
-  );
-}
-
-function MessageBubble({ message }: { message: Message }) {
-  if (message.role === "system") {
-    return (
-      <div className="mx-auto max-w-md text-center text-xs text-muted-foreground">
-        {message.content}
-      </div>
-    );
-  }
-  const isUser = message.role === "user";
-  return (
-    <div className={`flex w-full ${isUser ? "justify-end" : "justify-start"}`}>
-      <div
-        className={`max-w-[80%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm leading-relaxed ${
-          isUser
-            ? "rounded-br-sm bg-brand text-white"
-            : "rounded-bl-sm bg-brand-light text-foreground"
-        }`}
-      >
-        {message.content}
-      </div>
-    </div>
-  );
-}
-
-function TypingDots() {
-  return (
-    <span className="inline-flex gap-0.5">
-      <span className="h-1 w-1 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]"></span>
-      <span className="h-1 w-1 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]"></span>
-      <span className="h-1 w-1 animate-bounce rounded-full bg-muted-foreground"></span>
-    </span>
   );
 }

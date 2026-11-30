@@ -1,5 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
 import type { UserProfile, DiagnosticReport } from "./types";
+import { formatAssessmentForPrompt } from "./assessment/scoring";
+import { STAR_KEYS } from "./assessment/types";
+import { STARS, WORK_STYLES } from "./assessment/questionnaire";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -834,8 +837,31 @@ function buildUserIntentText(p: DiagnosticReportInput): string {
   if (p.personality) parts.push(p.personality);
   if (p.archetype) parts.push(p.archetype);
   if (p.exploreAnswers) parts.push(Object.values(p.exploreAnswers).join(" "));
+  if (p.assessment) {
+    parts.push(
+      p.assessment.directions
+        .map((d) => `${d.title.zh} ${d.description.zh} ${d.skills.map((s) => s.zh).join(" ")}`)
+        .join(" ")
+    );
+    if (p.assessment.openAnswer) parts.push(p.assessment.openAnswer);
+    parts.push(
+      p.assessment.painPoints
+        .map((id) => PAIN_LABELS[id] ?? "")
+        .join(" ")
+    );
+  }
+  if (p.jdText) parts.push(p.jdText.slice(0, 1500));
   return parts.join(" ").toLowerCase();
 }
+
+const PAIN_LABELS: Record<string, string> = {
+  no_roles: "不知道岗位",
+  no_self: "不清楚自己",
+  inner_conflict: "内部冲突",
+  outer_conflict: "外部冲突",
+  not_now: "没时间",
+  fear_wrong: "怕选错",
+};
 
 function buildBlacklist(p: DiagnosticReportInput): string[] {
   const txt = buildUserIntentText(p);
@@ -1029,8 +1055,36 @@ function mockDiagnosticReport(profile: DiagnosticReportInput): DiagnosticReport 
   const isExploration = !profile.targetRole;
   const currentRole = profile.currentRole ?? "当前岗位";
   const sameRoleTarget = !!profile.targetRole && sameRoleAsCurrent(currentRole, profile.targetRole);
+  const assessment = profile.assessment;
+  const starSummary = assessment
+    ? `星图显示你的最亮星是「${STARS[assessment.brightest].name.zh}」，待点亮的是「${STARS[assessment.toLight].name.zh}」，职场风格偏「${WORK_STYLES[assessment.workStyle].name.zh}」。`
+    : "";
+  const starLevels = assessment
+    ? STAR_KEYS.map((k) => `${STARS[k].name.zh}${assessment.stars[k]}/5`).join("、")
+    : "";
+  const resumeExcerpt = profile.resumeContent
+    ? profile.resumeContent
+        .replace(/\s+/g, " ")
+        .split(/[。；;\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 4)
+        .join("；")
+        .slice(0, 220)
+    : "";
 
   const paths = pickTopPaths(profile, 3);
+  if (isExploration && assessment) {
+    paths.length = 0;
+    assessment.directions.forEach((d, index) => {
+      paths.push({
+        title: d.title.zh,
+        description: d.description.zh,
+        tags: [d.interestLabel.zh, "测评主推", "可迁移能力"],
+        matchScore: index === 0 ? 76 : 68 - index * 3,
+      });
+    });
+  }
   if (profile.targetRole) {
     const userTarget = profile.targetRole;
     const sameRole = sameRoleTarget;
@@ -1109,8 +1163,8 @@ function mockDiagnosticReport(profile: DiagnosticReportInput): DiagnosticReport 
           `新赛道人脉与作品集需要从零建立，至少要准备 3-5 个可对外展示的完整项目案例`,
         ],
     currentAssessment: sameRoleTarget
-      ? `你已经是${currentRole}${profile.experience ? `，有${profile.experience}经验` : ""}。核心技能包括：${profile.skills.join("、")}。这意味着要解决的不是"要不要转"，而是"如何从执行交付升级到独立负责"：需要把项目成果从"参与"变成"主导"，并沉淀出可复用的方法论。`
-      : `你目前从事${currentRole}${profile.experience ? `，拥有${profile.experience}经验` : ""}。核心技能包括：${profile.skills.join("、")}。结合你在性格测试中的选择和自述意愿，「${mainPath}」是最贴合的主推方向（不是因为热门，而是你的能力与兴趣命中度最高）。但硬性技能缺口仍然明显，建议先从助理岗/兼职/副业切入。`,
+      ? `你已经是${currentRole}${profile.experience ? `，有${profile.experience}经验` : ""}。核心技能包括：${profile.skills.join("、")}。${starSummary}${starLevels ? `五颗星等级为 ${starLevels}。` : ""}这意味着要解决的不是"要不要转"，而是"如何从执行交付升级到独立负责"：需要把项目成果从"参与"变成"主导"，并沉淀出可复用的方法论。`
+      : `你目前从事${currentRole}${profile.experience ? `，拥有${profile.experience}经验` : ""}。核心技能包括：${profile.skills.join("、")}。${starSummary}${starLevels ? `五颗星等级为 ${starLevels}。` : ""}结合测评结果和你的自述意愿，「${mainPath}」是最贴合的主推方向（不是因为热门，而是你的星图与兴趣命中度最高）。但硬性技能缺口仍然明显，建议先从助理岗/兼职/副业切入。`,
     feasibility,
     feasibilityExplanation: sameRoleTarget
       ? `「${mainPath}」与你现有岗位同源，能力迁移成本低，可行性高。真正的门槛不在技能，而在能否拿出主导级别的成果：建议在接下来 3-6 个月主动争取 1-2 个可独立负责的项目，把过程与结果量化，作为晋升或对外承接项目的证据。`
@@ -1120,10 +1174,12 @@ function mockDiagnosticReport(profile: DiagnosticReportInput): DiagnosticReport 
         ? `从${currentRole}到「${mainPath}」有一定可迁移能力，但跨行业直接投递正式岗的成功率不高。更现实的路径是先在现有工作中主动承担相关任务 → 做 3-6 个月兼职/副业项目 → 再投递目标方向的助理或专员岗。`
         : `你当前能力与「${mainPath}」正式岗位的硬性要求差距较大，直接转型不现实。更建议先选择更贴近你现有能力的过渡方向，或用 6 个月以上的时间做系统性学习+项目积累，拿到可展示的作品后再尝试转型。`,
     resumeSummary: profile.resumeContent
-      ? `从你的简历片段来看，${currentRole}背景至少提供了这些可迁移能力：沟通协调、需求理解、结构化表达与项目推进。这些能力能支撑你转向「${mainPath}」，但缺口在于该方向的行业经历与可展示作品。建议先花 2-3 个月做 3 个与该方向强相关的项目，每个都写成「背景-动作-结果」三件套，用作品补足简历里缺失的行业信号。`
+      ? `从你上传的简历里能看到：${resumeExcerpt}。这些经历中可直接迁移的是内容/项目推进、数据整理与跨团队协作能力；针对「${mainPath}」，还缺的是该方向的方法论训练和可展示的完整作品。建议先挑 2-3 段最相关的经历，按「背景-你的动作-量化结果」写成案例，再补 1 个与「${mainPath}」直接相关的小项目。`
       : undefined,
-    choiceAnalysis: profile.exploreAnswers
-      ? `从你在性格诊断中的选择来看，你身上更突出的特质是"目标导向+执行力、结构化思考+条理清晰、创意表达+审美感知、共情+关系建立"中最贴近你选择的那一类；这些特质与「${mainPath}」方向非常匹配，但仍需要行业内的真实项目经历作为桥梁，才能让面试官或合作方感知到。`
+    choiceAnalysis: assessment
+      ? `你在九道情境题里的选择，把最亮星指向「${STARS[assessment.brightest].name.zh}」，待点亮的是「${STARS[assessment.toLight].name.zh}」；九题里有 ${assessment.styleCounts[assessment.workStyle]} 题落在「${WORK_STYLES[assessment.workStyle].name.zh}」，所以主推方向优先考虑「${mainPath}」。${assessment.painPoints.length ? `你选中的卡点会直接影响起步方式，建议先把卡点拆小，再验证方向。` : ""}${assessment.startingPoint ? "你的起点会决定报告的推进节奏。" : ""}这些判断都需要真实项目经历来验证。`
+      : profile.exploreAnswers
+      ? `从你在测评中的选择来看，你的特质与「${mainPath}」方向有较强的匹配基础；但仍需要行业内的真实项目经历作为桥梁，才能让面试官或合作方感知到。`
       : undefined,
     skillsToAcquire: skills,
     actionPlan,
@@ -1310,10 +1366,13 @@ export async function generateDiagnosticReport(
   const exploreAnswersStr = userProfile.exploreAnswers
     ? Object.entries(userProfile.exploreAnswers).map(([k, v]) => `- ${k}: ${v}`).join("\n")
     : "未提供";
-  const archetypeScoresStr = userProfile.archetypeScores
-    ? Object.entries(userProfile.archetypeScores).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}分`).join("、")
-    : "未提供";
   const resumeContentStr = userProfile.resumeContent?.slice(0, 3000) ?? "未上传简历";
+  const assessmentStr = userProfile.assessment
+    ? formatAssessmentForPrompt(userProfile.assessment)
+    : "未提供星图测评结果（旧版流程）";
+  const jdStr = userProfile.jdText?.trim()
+    ? `\n【目标岗位 JD 原文】\n${userProfile.jdText.slice(0, 2500)}`
+    : "\n【目标岗位 JD】\n未提供";
   const focusDirectionStr = userProfile.focusDirection
     ? `\n【用户选择的专注方向】\n用户已选择"${userProfile.focusDirection}"作为主推方向。请将possiblePaths中该方向放在第一位（matchScore最高），行动项和技能都围绕此方向展开。`
     : "";
@@ -1348,6 +1407,10 @@ ${isExplorationMode ? "11. 用户在探索模式，没有明确目标岗位：�
 12. actionPlan必须包含现实前置步骤：不要只说"学技能"，要说"先做实习/项目/副业积累经验再投递正式岗"
 13. 严格返回JSON，不要markdown。possiblePaths里的title不要默认加"AI"前缀，除非用户targetRole就是AI产品经理等带AI的岗位。
 14. JSON 字符串内部禁止使用英文双引号，需要引用或强调时用「」代替，否则 JSON 会解析失败
+15. ★ 必须严格引用【星图测评结果】里的五星等级、人格类型、职场风格、卡点、兴趣线索、起点和方向；禁止改写这些数值或编造测评分数。currentAssessment 必须说明「最亮星 / 待点亮星 + 职场风格」；choiceAnalysis 必须说明「卡点、兴趣线索、起点」如何共同影响主推方向。
+16. 如果测评给出了主推方向，possiblePaths 第一条要与主推方向一致或明确解释为什么不一致；skillsToAcquire 优先使用主推方向的关键技能。
+17. 若提供了 JD，skillsToAcquire 的第一项必须是 JD 要求与用户经历之间的真实差距，并在 description 里点明对应 JD 要求。
+18. 如果简历全文已提供，必须引用其中至少一个具体职位、项目或技能；如果简历未提供，明确写「没有上传简历，技能差距只是估计」，禁止假装看过简历。
 语言要求：${locale === "en" ? "用户界面语言为英文，报告所有文本字段必须用英文输出（公司名可保留原名）。" : "用户界面语言为中文，报告所有文本字段必须用中文输出。"}`;
 
   const userMessage = `请根据以下信息生成一份完整的职业转型诊断报告：
@@ -1362,11 +1425,13 @@ ${userProfile.targetRole ? `目标角色: ${userProfile.targetRole}` : "目标�
 性格原型: ${userProfile.archetype || userProfile.personality || "未提供"}
 用户自述/在小北对话里说过的话: ${userProfile.coachNote || "无"}（★ 必须把这段话视为最高优先级的意愿来源，如果这里写了想做艺术家/不想做AI等，严格执行）
 
-【性格诊断选择】
+【星图测评结果（系统已计算，必须逐条引用，禁止改写）】
+${assessmentStr}
+
+【测评选择明细（旧字段，仅兼容）】
 ${exploreAnswersStr}
 
-【6型画像得分】
-${archetypeScoresStr}
+${jdStr}
 
 【简历内容】
 ${resumeContentStr}
