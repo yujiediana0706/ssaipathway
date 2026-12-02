@@ -26,7 +26,7 @@ steps:
       - "--max-instances"
       - "10"
       - "--set-env-vars"
-      - "NODE_ENV=production,GOOGLE_CLOUD_PROJECT=pathway-app-512202,GEMINI_MODEL=gemini-2.5-flash,GEMINI_LOCATION=us-central1,FROM_EMAIL=onboarding@resend.dev"
+      - "NODE_ENV=production,GOOGLE_CLOUD_PROJECT=pathway-app-512202,GEMINI_MODEL=gemini-2.5-flash,GEMINI_LOCATION=us-central1,FROM_EMAIL=noreply@yourpathwayai.com"
       - "--set-secrets"
       - "RESEND_API_KEY=RESEND_API_KEY:latest,GLM_API_KEY=GLM_API_KEY:latest"
     dir: frontend

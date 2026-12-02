@@ -12,8 +12,32 @@ import { Resend } from "resend";
 const apiKey = process.env.RESEND_API_KEY;
 const resend = apiKey ? new Resend(apiKey) : null;
 
-const FROM_EMAIL = process.env.FROM_EMAIL || "noreply@pathway-app-512202.firebaseapp.com";
+const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://yourpathwayai.com").replace(/\/$/, "");
 const FROM_NAME = "Pathway";
+
+/**
+ * Resend 的测试发件域 @resend.dev 只能投递给账号所有者本人，
+ * 线上用它会导致所有真实用户都收不到验证邮件。
+ * 未配置或仍是测试域时，自动改用站点自有域名发件。
+ */
+function resolveFromEmail(): string {
+  const configured = (process.env.FROM_EMAIL || "").trim();
+  if (configured && !configured.toLowerCase().endsWith("@resend.dev")) return configured;
+  if (configured) {
+    console.warn(
+      "[email] FROM_EMAIL 为 Resend 测试发件域（@resend.dev），只有账号所有者能收信；已自动切换为自有域名发件"
+    );
+  }
+  try {
+    const host = new URL(APP_URL).hostname;
+    if (host && host !== "localhost" && !host.endsWith(".local")) return `noreply@${host}`;
+  } catch {
+    /* ignore：URL 不合法时走下面的兜底域名 */
+  }
+  return "noreply@yourpathwayai.com";
+}
+
+const FROM_EMAIL = resolveFromEmail();
 /** 与站内共用的品牌横版标志（邮件客户端加载绝对地址） */
 const EMAIL_LOGO = "https://yourpathwayai.com/brand/logo-horizontal-en.png";
 
