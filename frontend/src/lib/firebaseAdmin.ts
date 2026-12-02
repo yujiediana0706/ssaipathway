@@ -97,12 +97,25 @@ export async function getAuthedUser(request: Request): Promise<AuthedUser | null
       (decoded.name || "").trim() ||
       (decoded.email || "").split("@")[0] ||
       "用户";
+    // ID Token 里的 email_verified 最长可能滞后 1 小时（例如刚在另一台设备验证完邮箱）。
+    // token 标记为 false 时向 Firebase Auth 取一次当前状态，避免刚验证完的用户被旧会话拦住。
+    let emailVerified = decoded.email_verified === true;
+    if (!emailVerified) {
+      try {
+        const fresh = await adminAuth.getUser(decoded.uid);
+        emailVerified = fresh.emailVerified === true;
+      } catch (err) {
+        if ((err as { code?: string } | null)?.code !== "auth/user-not-found") {
+          console.warn("[firebaseAdmin] refresh emailVerified failed:", err);
+        }
+      }
+    }
     return {
       id: decoded.uid,
       email: decoded.email || "",
       name,
       // H1：管理员判定必须要求邮箱已验证
-      emailVerified: decoded.email_verified === true,
+      emailVerified,
     };
   } catch (err) {
     console.warn("[firebaseAdmin] token verification failed:", err);
