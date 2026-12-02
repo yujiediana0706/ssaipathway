@@ -380,7 +380,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!auth) return { error: "Firebase 未配置" };
     const current = auth.currentUser;
     if (!current) return { error: "请先登录后再重发验证邮件" };
-    if (email.trim() && current.email && current.email !== email.trim()) {
+    if (
+      email.trim() &&
+      current.email &&
+      current.email.toLowerCase() !== email.trim().toLowerCase()
+    ) {
       return { error: "当前登录账号与该邮箱不一致" };
     }
     try {

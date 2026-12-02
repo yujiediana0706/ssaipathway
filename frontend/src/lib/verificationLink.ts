@@ -14,5 +14,6 @@ export async function buildVerificationUrl(email: string, locale?: string): Prom
   const rawLink = await adminAuth.generateEmailVerificationLink(email, { url: `${appUrl}/${lang}/login` });
   const oobCode = new URL(rawLink).searchParams.get("oobCode");
   if (!oobCode) throw new Error("missing-oob-code");
-  return `${appUrl}/${lang}/auth/verify-email?oobCode=${encodeURIComponent(oobCode)}`;
+  // 带上 email，验证成功后前端可据此提交邀请码占用
+  return `${appUrl}/${lang}/auth/verify-email?oobCode=${encodeURIComponent(oobCode)}&email=${encodeURIComponent(email)}`;
 }

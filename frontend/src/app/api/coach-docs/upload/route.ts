@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminStorage, getAuthedUser } from "@/lib/firebaseAdmin";
+import { isEmailVerificationRequired } from "@/lib/emailVerification";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +12,12 @@ type DocKind = "education" | "work" | "other" | "verification" | "avatar";
 export async function POST(request: Request): Promise<Response> {
   const user = await getAuthedUser(request);
   if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
+  if (isEmailVerificationRequired() && !user.emailVerified) {
+    return NextResponse.json(
+      { error: "请先完成邮箱验证后再上传材料", code: "E_EMAIL_UNVERIFIED" },
+      { status: 403 },
+    );
+  }
 
   const storage = getAdminStorage();
   if (!storage) {

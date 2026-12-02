@@ -21,6 +21,19 @@ interface InviteRow {
   used_count: number;
 }
 
+interface InviteClaimRow {
+  id: string;
+  code: string;
+  type: "peer" | "coach";
+  uid: string;
+  email: string;
+  status: "pending" | "verified" | "revoked";
+  claimed_at: string;
+  verified_at: string | null;
+  revoked_reason: string | null;
+  source: "signup" | "rescan" | "legacy";
+}
+
 type SharedType = "peer" | "coach";
 
 type TypeFilter = "all" | "peer" | "coach";
@@ -50,6 +63,10 @@ export default function AdminInvitesPage() {
   const [lastShared, setLastShared] = useState<InviteRow | null>(null);
   const [copiedCode, setCopiedCode] = useState("");
   const [qrCode, setQrCode] = useState<string | null>(null);
+  const [detailCode, setDetailCode] = useState<string | null>(null);
+  const [detailClaims, setDetailClaims] = useState<InviteClaimRow[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -76,7 +93,9 @@ export default function AdminInvitesPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    (async () => {
+      await load();
+    })();
   }, [load]);
 
   const generate = async () => {
@@ -177,6 +196,28 @@ export default function AdminInvitesPage() {
 
   const inviteLink = (code: string) =>
     `${typeof window === "undefined" ? "" : window.location.origin}/zh/login?invite=${code}`;
+
+  const openDetail = async (code: string) => {
+    setDetailCode(code);
+    setDetailClaims([]);
+    setDetailError("");
+    setDetailLoading(true);
+    try {
+      const res = await fetch(`/api/admin/invites?code=${encodeURIComponent(code)}`, {
+        headers: await authHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDetailError("加载使用明细失败，请稍后重试。");
+        return;
+      }
+      setDetailClaims((data.claims ?? []) as InviteClaimRow[]);
+    } catch {
+      setDetailError("加载使用明细失败，请稍后重试。");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   const downloadCsv = (list: InviteRow[], filename: string) => {
     const header = [
@@ -321,7 +362,7 @@ export default function AdminInvitesPage() {
       <section className="mt-6 rounded-2xl border border-brand-border bg-brand-light/30 p-5">
         <h2 className="text-sm font-semibold text-foreground">生成共用码（多人可用）</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          一份码可被多人使用，注册成功时累加使用次数；超过上限或过期后自动失效。PEER、COACH 各生成一个即可。
+          一份码可被多人使用，注册后仍为待验证，邮箱验证通过后才累加使用次数；超过上限或过期后自动失效。PEER、COACH 各生成一个即可。
         </p>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-xs text-muted-foreground">
@@ -504,6 +545,12 @@ export default function AdminInvitesPage() {
                         >
                           {label("二维码", "QR")}
                         </button>
+                        <button
+                          onClick={() => void openDetail(r.code)}
+                          className="text-brand underline underline-offset-2"
+                        >
+                          {label("使用明细", "Usage")}
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -516,6 +563,89 @@ export default function AdminInvitesPage() {
 
       {qrCode && (
         <InviteQrModal code={qrCode} link={inviteLink(qrCode)} onClose={() => setQrCode(null)} />
+      )}
+
+      {detailCode && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          onClick={() => setDetailCode(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="max-h-[80vh] w-full max-w-2xl overflow-hidden rounded-2xl border border-border bg-white shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">邀请码使用明细</p>
+                <p className="mt-1 font-mono text-xs text-muted-foreground">{detailCode}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  已验证 {detailClaims.filter((c) => c.status === "verified").length} 人 ·
+                  待验证 {detailClaims.filter((c) => c.status === "pending").length} 人 ·
+                  已释放 {detailClaims.filter((c) => c.status === "revoked").length} 人
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailCode(null)}
+                className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-muted"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="max-h-[60vh] overflow-auto px-5 py-4">
+              {detailLoading ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">加载中…</p>
+              ) : detailError ? (
+                <p className="py-6 text-center text-sm text-amber-700">{detailError}</p>
+              ) : detailClaims.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  还没有人用这个码注册。
+                </p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="text-muted-foreground">
+                    <tr>
+                      <th className="pb-2 font-medium">邮箱</th>
+                      <th className="pb-2 font-medium">状态</th>
+                      <th className="pb-2 font-medium">注册领取时间</th>
+                      <th className="pb-2 font-medium">验证时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detailClaims.map((c) => (
+                      <tr key={c.id} className="border-t border-border/70">
+                        <td className="py-2 text-foreground">{c.email || "—"}</td>
+                        <td className="py-2">
+                          {c.status === "verified" ? (
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                              已验证
+                            </span>
+                          ) : c.status === "pending" ? (
+                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">
+                              待验证
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                              已释放
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 text-muted-foreground">
+                          {c.claimed_at ? c.claimed_at.slice(0, 16).replace("T", " ") : "—"}
+                        </td>
+                        <td className="py-2 text-muted-foreground">
+                          {c.verified_at ? c.verified_at.slice(0, 16).replace("T", " ") : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

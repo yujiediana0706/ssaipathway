@@ -3,7 +3,7 @@
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale } from "next-intl";
-import { applyActionCode, getAuth, signOut } from "firebase/auth";
+import { applyActionCode, signOut } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { Link } from "@/i18n/routing";
 import Logo from "@/components/Logo";
@@ -59,8 +59,9 @@ function VerifyEmailInner() {
   const t = COPY[locale === "en" ? "en" : "zh"];
   const searchParams = useSearchParams();
   const oobCode = searchParams.get("oobCode");
+  const emailParam = (searchParams.get("email") || "").trim();
   const [status, setStatus] = useState<Status>("loading");
-  const [email, setEmail] = useState(searchParams.get("email") || "");
+  const [email, setEmail] = useState(emailParam);
   const [resending, setResending] = useState(false);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
 
@@ -84,6 +85,14 @@ function VerifyEmailInner() {
       try {
         await applyActionCode(auth, oobCode);
         if (!active) return;
+        // 邮箱验证成功后再正式占用邀请码；未验证成功不会消耗名额
+        if (emailParam) {
+          await fetch("/api/auth/invite/confirm", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: emailParam }),
+          }).catch(() => undefined);
+        }
         // 不自动登录：若当前浏览器恰好有登录态，先退出，让用户重新登录
         await signOut(auth).catch(() => undefined);
         setStatus("success");
@@ -104,7 +113,7 @@ function VerifyEmailInner() {
     return () => {
       active = false;
     };
-  }, [oobCode]);
+  }, [oobCode, emailParam]);
 
   const resend = async () => {
     if (!email.trim()) {

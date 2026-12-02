@@ -31,8 +31,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "缺少 email" }, { status: 400 });
   }
 
-  // 安全检查：只能给当前登录用户自己的邮箱发
-  if (email !== authed.email) {
+  // 安全检查：只能给当前登录用户自己的邮箱发（邮箱大小写不敏感）
+  if (email.trim().toLowerCase() !== authed.email.trim().toLowerCase()) {
     return NextResponse.json(
       { success: false, error: "只能给自己的邮箱发送验证邮件" },
       { status: 403 }

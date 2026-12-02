@@ -3,7 +3,9 @@
 // 集合：role_applications / users（角色状态）/ audit_logs
 // 身份（role / verified）只能由管理员审核动作写入。
 // ============================================================
-import { getAdminDb } from "./firebaseAdmin";
+import { getAdminAuth, getAdminDb } from "./firebaseAdmin";
+import { checkInviteEligibility, commitInviteClaimsForUser } from "./inviteCodes";
+import { isEmailVerificationRequired } from "./emailVerification";
 import {
   APP_STATUS_LABEL,
   ERR,
@@ -463,11 +465,77 @@ function assertSubmittable(role: AppRole, profile: ApplicationProfile, materials
 
 // ─── 申请写入 ──────────────────────────────────────────────────
 export interface SaveApplicationInput {
-  user: AuditActor & { name?: string };
+  user: AuditActor & { name?: string; emailVerified?: boolean };
   requestedRole: AppRole;
   profile: unknown;
   materials: unknown;
   submit: boolean;
+}
+
+/** 邀请码资格失败 → 统一可读错误 */
+function inviteEligibilityError(reason: string | undefined): RoleError {
+  switch (reason) {
+    case "role_mismatch":
+      return new RoleError(
+        "E_INVITE_ROLE_MISMATCH",
+        "该邀请码与你申请的身份类型不匹配，请使用对应的邀请链接。",
+        403,
+      );
+    case "used":
+      return new RoleError("E_INVITE_USED", "该邀请码已被其他邮箱使用。", 409);
+    case "exhausted":
+      return new RoleError("E_INVITE_EXHAUSTED", "该邀请码使用次数已满。", 409);
+    case "expired":
+      return new RoleError("E_INVITE_EXPIRED", "该邀请码已过期，请重新扫码领取。", 409);
+    case "email_mismatch":
+      return new RoleError(
+        "E_INVITE_EMAIL_MISMATCH",
+        "该邀请码绑定的邮箱与当前账号不一致。",
+        403,
+      );
+    case "revoked":
+      return new RoleError("E_INVITE_REVOKED", "该邀请码已被释放，请重新扫码领取。", 409);
+    case "db_unavailable":
+      return new RoleError("E_INVITE_UNAVAILABLE", "邀请码服务暂不可用，请稍后重试。", 503);
+    default:
+      return new RoleError(
+        "E_INVITE_REQUIRED",
+        "当前注册需要有效的内测邀请码，请使用邀请链接重新扫码领取。",
+        403,
+      );
+  }
+}
+
+/** 申请前校验：邮箱必须验证；正式提交还必须有匹配且未被占用的邀请码 */
+async function assertApplicantEligibility(input: {
+  user: AuditActor;
+  emailVerified?: boolean;
+  requestedRole: AppRole;
+  submit: boolean;
+  existing: RoleApplication | null;
+}): Promise<void> {
+  if (isEmailVerificationRequired() && input.emailVerified !== true) {
+    throw new RoleError("E_EMAIL_UNVERIFIED", "请先完成邮箱验证后再提交申请。", 403);
+  }
+  if (!input.submit) return;
+  // 已经在审核中的申请不因邀请码状态变化被卡住（兼容历史申请）
+  if (
+    input.existing &&
+    ["submitted", "under_review", "needs_info"].includes(input.existing.status)
+  ) {
+    return;
+  }
+
+  if (input.emailVerified === true) {
+    // 邮箱已验证但邀请码还停留在 pending：先转成正式占用
+    await commitInviteClaimsForUser(input.user.id, input.user.email).catch(() => null);
+  }
+  const eligibility = await checkInviteEligibility({
+    userId: input.user.id,
+    email: input.user.email,
+    requestedRole: input.requestedRole,
+  });
+  if (!eligibility.ok) throw inviteEligibilityError(eligibility.reason);
 }
 
 export async function saveApplication(input: SaveApplicationInput): Promise<RoleApplication> {
@@ -511,6 +579,14 @@ export async function saveApplication(input: SaveApplicationInput): Promise<Role
       }
     }
   }
+
+  await assertApplicantEligibility({
+    user,
+    emailVerified: user.emailVerified,
+    requestedRole,
+    submit,
+    existing: existing ?? null,
+  });
 
   const profile = normalizeProfile(input.profile);
   const materials = normalizeMaterials(input.materials, user.id);
@@ -997,6 +1073,35 @@ export async function decideApplication(input: DecisionInput): Promise<RoleAppli
   const preSnap = await ref.get();
   if (!preSnap.exists) throw new RoleError(ERR.NOT_FOUND, "申请不存在", 404);
   const preUserId = String((preSnap.data()!.user_id as string) ?? "");
+  const preEmail = String((preSnap.data()!.user_email as string) ?? "");
+  const preRole: AppRole = preSnap.data()!.requested_role === "coach" ? "coach" : "peer";
+
+  // 通过前的硬门槛：申请邮箱必须已验证，且邀请码必须已正式占用。
+  if (input.action === "approve" && preUserId) {
+    if (isEmailVerificationRequired()) {
+      const auth = getAdminAuth();
+      const authUser = auth ? await auth.getUser(preUserId).catch(() => null) : null;
+      if (!authUser || !authUser.emailVerified) {
+        throw new RoleError(
+          "E_EMAIL_UNVERIFIED",
+          "申请人邮箱尚未验证，不能通过审核。请让申请人先完成邮箱验证。",
+          409,
+        );
+      }
+    }
+    // 已验证邮箱的申请人在审核前懒提交邀请码占用
+    await commitInviteClaimsForUser(preUserId, preEmail).catch(() => null);
+    const eligibility = await checkInviteEligibility({
+      userId: preUserId,
+      email: preEmail,
+      requestedRole: preRole,
+    });
+    // no_invite 仅兼容邀请制上线前的历史申请；其余异常（已用/过期/被释放/类型不符）一律阻止
+    if (!eligibility.ok && eligibility.reason !== "no_invite") {
+      throw inviteEligibilityError(eligibility.reason);
+    }
+  }
+
   const userRef = db().collection(USER_COLLECTION).doc(preUserId || "__missing__");
   const existingCoach = preUserId
     ? await db().collection(COACH_COLLECTION).where("user_id", "==", preUserId).limit(1).get()

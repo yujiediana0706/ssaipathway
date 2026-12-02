@@ -55,6 +55,9 @@
     "expired": "This invite code has expired. Please contact your inviter.",
     "emailMismatch": "This invite code is bound to a different email. Please sign up with the invited address.",
     "claimFailed": "Could not activate the invite code. Please contact your inviter and try again.",
+    "pendingVerification": "Invite code saved. It will be activated after you verify your email and won't take a slot before that.",
+    "claimWillRetry": "Your invite code isn't active yet. Verify your email first, then scan again.",
+    "revoked": "This invite code was released. Please scan again to claim it.",
     "checking": "Checking your invite code…",
     "checkFailed": "Invite code check timed out or the network is unavailable. Please retry, or enter your code manually to continue.",
     "retry": "Retry"

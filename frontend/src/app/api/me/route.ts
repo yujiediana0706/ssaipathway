@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthedUser } from "@/lib/firebaseAdmin";
 import { bootstrapEligible, resolveAdmin } from "@/lib/admins";
-import { getMyRoleState, getUserInviteType } from "@/lib/roleApplications";
+import { getMyRoleState } from "@/lib/roleApplications";
+import { commitInviteClaimsForUser, getUserInviteState } from "@/lib/inviteCodes";
 import { isEmailVerificationRequired } from "@/lib/emailVerification";
 
 export const runtime = "nodejs";
@@ -26,14 +27,21 @@ export async function GET(request: Request) {
     );
   }
 
-  const [isAdmin, canBootstrap, roleState, inviteType] = await Promise.all([
+  const [isAdmin, canBootstrap, roleState, inviteState] = await Promise.all([
     resolveAdmin(user),
     // M5：只读判断，真正的提权走显式 POST /api/admin/bootstrap
     bootstrapEligible(user),
     getMyRoleState(user.id),
-    getUserInviteType(user.id),
+    getUserInviteState(user.id),
   ]);
   const active = roleState.roleStatus === "active";
+
+  // 邮箱已验证但邀请码仍是 pending（例如验证页回调丢失）：登录后懒提交占用
+  let invitePending = inviteState.pending;
+  if (user.emailVerified && inviteState.code && inviteState.pending) {
+    const committed = await commitInviteClaimsForUser(user.id, user.email).catch(() => null);
+    if (committed?.ok) invitePending = false;
+  }
 
   return NextResponse.json({
     user: { id: user.id, email: user.email, name: user.name },
@@ -49,6 +57,7 @@ export async function GET(request: Request) {
     bootstrapEligible: canBootstrap,
     applicationStatus: roleState.application?.status ?? null,
     requestedRole: roleState.application?.requested_role ?? null,
-    inviteType,
+    inviteType: inviteState.type,
+    invitePending,
   });
 }

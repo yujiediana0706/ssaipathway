@@ -21,8 +21,12 @@ function LoginInner() {
 
   const displayName = profile?.name || user?.displayName || user?.email?.split("@")[0] || "";
   const inviteParam = (searchParams.get("invite") || "").trim();
+  const next = searchParams.get("next") || "";
+  const justVerified = searchParams.get("verified") === "1";
+  const unverified = searchParams.get("unverified") === "1";
+  const modeParam = searchParams.get("mode");
 
-  const [mode, setMode] = useState<Mode>("signin");
+  const [mode, setMode] = useState<Mode>(modeParam === "signup" ? "signup" : "signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -47,24 +51,63 @@ function LoginInner() {
   const [emailSent, setEmailSent] = useState(true);
   const [resendHint, setResendHint] = useState("");
   const [resetSent, setResetSent] = useState(false);
+  const [inviteClaimWarning, setInviteClaimWarning] = useState("");
+  const [lastInviteParam, setLastInviteParam] = useState(inviteParam);
+  const [lastModeParam, setLastModeParam] = useState(modeParam);
 
-  const next = searchParams.get("next") || "";
-  const justVerified = searchParams.get("verified") === "1";
-  const unverified = searchParams.get("unverified") === "1";
-  const modeParam = searchParams.get("mode");
-
-  // 根据 URL param 自动切换 Tab
-  useEffect(() => {
+  // 静态预渲染时 useSearchParams 首次为空，水合后才拿到 ?invite=；
+  // useState 只初始化一次，这里在渲染期同步回填（条件更新，React 官方推荐模式）。
+  if (inviteParam !== lastInviteParam) {
+    setLastInviteParam(inviteParam);
+    if (inviteParam) setInviteCode(inviteParam);
+  }
+  if (modeParam !== lastModeParam) {
+    setLastModeParam(modeParam);
     if (modeParam === "signup") setMode("signup");
     else if (modeParam === "signin") setMode("signin");
-  }, [modeParam]);
+  }
+
+  // peer 码和 coach 码都是“来当教练”的邀请，只是预选角色不同
+  const inviteLandingPath = (type: "peer" | "coach") => `/become-coach?role=${type}`;
+  const APPLY_STATUSES = ["draft", "submitted", "under_review", "needs_info"];
+
+  // 网络抖动/服务端 5xx 时带超时重试；4xx 视为明确结果，不重试
+  const fetchWithRetry = async (
+    input: string,
+    init?: RequestInit,
+    attempts = 3,
+    timeoutMs = 6000
+  ): Promise<Response | null> => {
+    for (let i = 0; i < attempts; i++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(input, { ...init, signal: ctrl.signal });
+        clearTimeout(timer);
+        if (res.ok || (res.status >= 400 && res.status < 500)) return res;
+      } catch {
+        clearTimeout(timer);
+      }
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 400 * Math.pow(3, i)));
+    }
+    return null;
+  };
+
+  const inviteErrorMessage = (reason?: string): string => {
+    if (reason === "used") return t("invite.used");
+    if (reason === "exhausted") return t("invite.exhausted");
+    if (reason === "expired") return t("invite.expired");
+    if (reason === "revoked") return t("invite.revoked");
+    if (reason === "email_mismatch") return t("invite.emailMismatch");
+    return t("invite.invalid");
+  };
 
   // 邀请码：服务端返回开关状态；带 ?invite=CODE 时校验并区分 peer / coach 落地文案
   useEffect(() => {
     let active = true;
-    setInviteChecking(true);
-    setInviteCheckFailed(false);
     (async () => {
+      setInviteChecking(true);
+      setInviteCheckFailed(false);
       try {
         const qs = inviteParam ? `?code=${encodeURIComponent(inviteParam)}` : "";
         // 单次网络抖动不应让用户看到“校验失败”：3 次尝试、每次 6 秒超时
@@ -161,43 +204,10 @@ function LoginInner() {
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
-  // 网络抖动/服务端 5xx 时带超时重试；4xx 视为明确结果，不重试
-  const fetchWithRetry = async (
-    input: string,
-    init?: RequestInit,
-    attempts = 3,
-    timeoutMs = 6000
-  ): Promise<Response | null> => {
-    for (let i = 0; i < attempts; i++) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-      try {
-        const res = await fetch(input, { ...init, signal: ctrl.signal });
-        clearTimeout(timer);
-        if (res.ok || (res.status >= 400 && res.status < 500)) return res;
-      } catch {
-        clearTimeout(timer);
-      }
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 400 * Math.pow(3, i)));
-    }
-    return null;
-  };
-
-  const inviteErrorMessage = (reason?: string): string => {
-    if (reason === "used") return t("invite.used");
-    if (reason === "exhausted") return t("invite.exhausted");
-    if (reason === "expired") return t("invite.expired");
-    if (reason === "email_mismatch") return t("invite.emailMismatch");
-    return t("invite.invalid");
-  };
-
-  // peer 码和 coach 码都是“来当教练”的邀请，只是预选角色不同
-  const inviteLandingPath = (type: "peer" | "coach") => `/become-coach?role=${type}`;
-  const APPLY_STATUSES = ["draft", "submitted", "under_review", "needs_info"];
-
   const handleSubmit = async () => {
     setError("");
     setResendHint("");
+    setInviteClaimWarning("");
 
     if (mode === "signup") {
       if (!name.trim()) return setError(t("errors.nameRequired"));
@@ -249,7 +259,8 @@ function LoginInner() {
         setSignupInProgress(true);
         const { needsConfirmation, emailSent: sent, error: err } = await signUp(name, email, password);
 
-        // 注册成功后立即激活一次性邀请码，并记录身份类型用于后续路径
+        // 注册成功后登记邀请码。此时邮箱通常还没验证，服务端只记 pending，
+        // 不占用名额；邀请码失败也不能阻断用户去验证邮箱。
         if (!err && code && resolvedType) {
           try {
             const claim = await fetchWithRetry(
@@ -262,16 +273,19 @@ function LoginInner() {
               3,
               8000
             );
-            if (!claim || !claim.ok) {
-              setError(t("invite.claimFailed"));
-              setSignupInProgress(false);
-              return;
+            const claimData = claim ? await claim.json().catch(() => ({})) : null;
+            if (claim?.ok) {
+              localStorage.setItem("pathway:invite-type", resolvedType);
+              if (claimData?.pending) setInviteClaimWarning(t("invite.pendingVerification"));
+            } else if (claim) {
+              setInviteClaimWarning(
+                inviteErrorMessage(claimData?.reason) || t("invite.claimWillRetry")
+              );
+            } else {
+              setInviteClaimWarning(t("invite.claimWillRetry"));
             }
-            localStorage.setItem("pathway:invite-type", resolvedType);
           } catch {
-            setError(t("invite.claimFailed"));
-            setSignupInProgress(false);
-            return;
+            setInviteClaimWarning(t("invite.claimWillRetry"));
           }
         }
 
@@ -460,6 +474,11 @@ function LoginInner() {
             {!emailSent && (
               <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-800">
                 {t("step.sendFailed")}
+              </p>
+            )}
+            {inviteClaimWarning && (
+              <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-800">
+                {inviteClaimWarning}
               </p>
             )}
             <div className="mt-6 rounded-2xl border border-border bg-white p-5 text-left text-sm text-muted-foreground">

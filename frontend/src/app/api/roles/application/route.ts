@@ -52,7 +52,12 @@ export async function POST(request: Request) {
   try {
     const submit = body.submit !== false;
     const app = await saveApplication({
-      user: { id: user.id, email: user.email, name: user.name },
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        emailVerified: user.emailVerified,
+      },
       requestedRole: body.requested_role === "coach" ? "coach" : "peer",
       profile: body.profile,
       materials: body.materials,

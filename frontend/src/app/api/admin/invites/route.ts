@@ -3,6 +3,7 @@ import { getAuthedUser } from "@/lib/firebaseAdmin";
 import { isAdminUser } from "@/lib/admins";
 import {
   generateInviteCodes,
+  getInviteDetail,
   isInviteRequired,
   listInviteCodes,
   type InviteType,
@@ -25,6 +26,13 @@ export async function GET(request: Request) {
   if (guard.error) return guard.error;
 
   try {
+    const url = new URL(request.url);
+    const code = (url.searchParams.get("code") || "").trim().toUpperCase();
+    if (code) {
+      const detail = await getInviteDetail(code);
+      if (!detail) return NextResponse.json({ error: "not_found" }, { status: 404 });
+      return NextResponse.json(detail);
+    }
     const invites = await listInviteCodes();
     return NextResponse.json({ invites, required: isInviteRequired() });
   } catch {
