@@ -250,14 +250,22 @@ export async function POST(request: Request): Promise<Response> {
       for (const r of reranks) rerankMap.set(r.coach_id, { score: r.score, reason: r.reason });
     }
 
-    // 最终排序：有 rerank 的用 rerank，没有的用 fused
+    // 最终排序：后台推荐的教练优先（按推荐排序值），其余按匹配分
     const sorted = candidates.map((c) => {
       const r = rerankMap.get(c.coach.id);
       if (r) {
         return { ...c, rerankScore: r.score, matchReason: r.reason, finalScore: r.score };
       }
       return { ...c, rerankScore: undefined, finalScore: c.fusedScore * 100 };
-    }).sort((a, b) => b.finalScore - a.finalScore);
+    }).sort((a, b) => {
+      const aRecommended = a.coach.recommended ? 0 : 1;
+      const bRecommended = b.coach.recommended ? 0 : 1;
+      if (aRecommended !== bRecommended) return aRecommended - bRecommended;
+      if (a.coach.recommended && b.coach.recommended && a.coach.recommend_rank !== b.coach.recommend_rank) {
+        return a.coach.recommend_rank - b.coach.recommend_rank;
+      }
+      return b.finalScore - a.finalScore;
+    });
 
     // 附加评分归一化（0-100）并返回
     const limit = body.limit ?? 10;

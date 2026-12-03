@@ -125,6 +125,12 @@ export interface MarketplaceCoach {
   /** 教练自助提交的资料变更（材料/身份类型）复核状态 */
   change_review_status?: 'pending' | 'approved' | 'rejected' | null;
   change_review_reason?: string | null;
+  /** 后台手动隐藏：用户端列表、搜索与详情均不可见 */
+  admin_hidden: boolean;
+  /** 后台手动推荐：在列表与搜索结果中优先展示 */
+  recommended: boolean;
+  /** 推荐排序，数值越小越靠前 */
+  recommend_rank: number;
 }
 
 export interface CoachSlot {
@@ -197,6 +203,8 @@ export interface ListCoachesFilter {
   verifiedOnly?: boolean;
   /** 仅后台/审核场景使用：包含未认证教练 */
   includeUnverified?: boolean;
+  /** 仅后台场景使用：包含被隐藏的教练 */
+  includeHidden?: boolean;
   tag?: string;
   maxPrice?: number;
   /** 按现居地筛选（城市或国家，包含匹配） */
@@ -311,6 +319,9 @@ function parseCoach(id: string, row: Record<string, unknown>): MarketplaceCoach 
       ? (row.change_review_status as 'pending' | 'approved' | 'rejected')
       : null,
     change_review_reason: (row.change_review_reason as string) ?? null,
+    admin_hidden: !!row.admin_hidden,
+    recommended: !!row.recommended,
+    recommend_rank: Number(row.recommend_rank ?? 0),
   };
 }
 
@@ -375,6 +386,9 @@ export async function listCoaches(filter: ListCoachesFilter = {}): Promise<Marke
   const snap = await query.limit(200).get();
   let coaches = snap.docs.map((d) => parseCoach(d.id, d.data()));
 
+  // 后台手动隐藏的教练不出现在用户端任何列表 / 搜索中
+  if (!filter.includeHidden) coaches = coaches.filter((c) => !c.admin_hidden);
+
   const q = filter.q?.trim().toLowerCase();
   if (q) {
     coaches = coaches.filter((c) =>
@@ -415,7 +429,16 @@ export async function listCoaches(filter: ListCoachesFilter = {}): Promise<Marke
     c.rating_avg = s.avg;
     c.review_count = s.count;
   }));
-  coaches.sort((a, b) => (b.rating_avg ?? 0) - (a.rating_avg ?? 0) || b.sessions_count - a.sessions_count);
+  coaches.sort((a, b) => {
+    // 后台推荐的教练优先展示，并按推荐排序值升序
+    const aRecommended = a.recommended ? 0 : 1;
+    const bRecommended = b.recommended ? 0 : 1;
+    if (aRecommended !== bRecommended) return aRecommended - bRecommended;
+    if (a.recommended && b.recommended && a.recommend_rank !== b.recommend_rank) {
+      return a.recommend_rank - b.recommend_rank;
+    }
+    return (b.rating_avg ?? 0) - (a.rating_avg ?? 0) || b.sessions_count - a.sessions_count;
+  });
   coaches = coaches.map(toPublic);
   return coaches.slice(0, filter.limit ?? 20);
 }
@@ -609,6 +632,60 @@ export class MarketplaceError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+// ─── 后台教练运营（隐藏 / 推荐排序） ───────────────────────────
+export type CoachAdminAction = 'hide' | 'show' | 'recommend' | 'unrecommend' | 'move_up' | 'move_down';
+
+/** 后台教练管理列表：包含未认证与被隐藏的教练 */
+export async function listCoachesForAdmin(): Promise<MarketplaceCoach[]> {
+  return listCoaches({ includeUnverified: true, includeHidden: true, limit: 500 });
+}
+
+export async function applyCoachAdminAction(coachId: string, action: CoachAdminAction): Promise<void> {
+  const ref = db().collection('coach_profiles').doc(coachId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new MarketplaceError(404, '教练不存在');
+  const ts = now();
+
+  if (action === 'hide') {
+    await ref.update({ admin_hidden: true, updated_at: ts });
+    return;
+  }
+  if (action === 'show') {
+    await ref.update({ admin_hidden: false, updated_at: ts });
+    return;
+  }
+  if (action === 'unrecommend') {
+    await ref.update({ recommended: false, recommend_rank: 0, updated_at: ts });
+    return;
+  }
+
+  const recommendedSnap = await db().collection('coach_profiles')
+    .where('recommended', '==', true).get();
+  const rows = recommendedSnap.docs
+    .map((d) => ({ id: d.id, rank: Number(d.data().recommend_rank ?? 0) }))
+    .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+
+  if (action === 'recommend') {
+    if (rows.some((r) => r.id === coachId)) return;
+    const maxRank = rows.reduce((m, r) => Math.max(m, r.rank), 0);
+    await ref.update({ recommended: true, recommend_rank: maxRank + 1, updated_at: ts });
+    return;
+  }
+
+  // move_up / move_down：在推荐列表内交换位置后重新编号，保持排序稳定
+  const idx = rows.findIndex((r) => r.id === coachId);
+  if (idx < 0) throw new MarketplaceError(400, '该教练不在推荐列表中');
+  const target = action === 'move_up' ? idx - 1 : idx + 1;
+  if (target < 0 || target >= rows.length) return;
+
+  [rows[idx], rows[target]] = [rows[target], rows[idx]];
+  const batch = db().batch();
+  rows.forEach((r, i) => {
+    batch.update(db().collection('coach_profiles').doc(r.id), { recommend_rank: i + 1 });
+  });
+  await batch.commit();
 }
 
 async function getCoachOrThrow(coachId: string) {

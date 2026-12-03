@@ -15,10 +15,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   });
   if (!coach) return NextResponse.json({ error: "教练不存在" }, { status: 404 });
 
-  // 未通过审核的教练，仅本人与管理员可见；其他人视为不存在
+  // 未通过审核或被后台隐藏的教练，仅本人与管理员可见；其他人视为不存在
   const isOwner = user?.id === coach.user_id;
   const isAdmin = user ? await isAdminUser(user) : false;
-  if (!coach.verified && !isOwner && !isAdmin) {
+  if ((!coach.verified || coach.admin_hidden) && !isOwner && !isAdmin) {
     return NextResponse.json({ error: "教练不存在" }, { status: 404 });
   }
 

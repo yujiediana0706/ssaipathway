@@ -202,6 +202,11 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
               ...(isAdmin
                 ? [
                     {
+                      href: "/admin/coaches",
+                      label: "教练管理",
+                      icon: <Icon d="M4 20v-1.5A3.5 3.5 0 0 1 7.5 15h4A3.5 3.5 0 0 1 15 18.5V20M9.5 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM17 11h4M19 9v4" />,
+                    },
+                    {
                       href: "/admin/invites",
                       label: t("nav.invites"),
                       icon: <Icon d="M4 8h16v10H4zM8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M12 12v3" />,
