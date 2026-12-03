@@ -27,6 +27,17 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
   const [canBootstrap, setCanBootstrap] = useState(false);
   const [isCoach, setIsCoach] = useState(false);
   const [isPeer, setIsPeer] = useState(false);
+  // 申请状态：用于把「成为教练」换成人人都看得懂的「我的申请 · 审核中」
+  const [applicationStatus, setApplicationStatus] = useState<string | null>(null);
+  const [requestedRole, setRequestedRole] = useState<"peer" | "coach" | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // 提交/撤回申请后立刻刷新侧栏状态，无需整页刷新
+  useEffect(() => {
+    const onUpdated = () => setRefreshKey((n) => n + 1);
+    window.addEventListener("role-application-updated", onUpdated);
+    return () => window.removeEventListener("role-application-updated", onUpdated);
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -46,6 +57,8 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
           setCanBootstrap(!!data.bootstrapEligible);
           setIsCoach(!!data.isCoach);
           setIsPeer(!!data.isPeer);
+          setApplicationStatus(data.applicationStatus ?? null);
+          setRequestedRole(data.requestedRole === "coach" || data.requestedRole === "peer" ? data.requestedRole : null);
           return;
         }
       } catch {
@@ -60,9 +73,38 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
       active = false;
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [user]);
+  }, [user, refreshKey]);
+
+  const APPLY_STATUS_SHORT: Record<string, string> = {
+    draft: "草稿未提交",
+    submitted: "等待审核",
+    under_review: "审核中",
+    needs_info: "待补充材料",
+    approved: "已通过",
+    rejected: "未通过",
+  };
+  const hasApplication = !!applicationStatus && applicationStatus !== "withdrawn";
+  const roleWord = requestedRole === "coach" ? "Coach" : requestedRole === "peer" ? "Peer" : "";
+  const applyLabel = hasApplication
+    ? `我的${roleWord ? ` ${roleWord} ` : ""}申请 · ${APPLY_STATUS_SHORT[applicationStatus!] ?? "处理中"}`
+    : "申请成为 Peer / Coach";
 
   const groups: { title: string; items: Item[] }[] = [
+    // 有申请记录时，把「我的申请」单独置顶：Peer 不需要理解「成为教练」这一入口
+    ...(hasApplication
+      ? [
+          {
+            title: "身份申请",
+            items: [
+              {
+                href: "/become-coach",
+                label: applyLabel,
+                icon: <Icon d="M8 4h8l3 3v13H5V4h3ZM8 9h8M8 13h5" />,
+              },
+            ],
+          },
+        ]
+      : []),
     {
       title: "成长",
       items: [
@@ -96,11 +138,15 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
           label: t("nav.myBookings"),
           icon: <Icon d="M5 7h14v13H5zM8 4v4m8-4v4M5 11h14" />,
         },
-        {
-          href: "/become-coach",
-          label: "成为教练",
-          icon: <Icon d="M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.7l5.4-.8z" />,
-        },
+        ...(!hasApplication
+          ? [
+              {
+                href: "/become-coach",
+                label: applyLabel,
+                icon: <Icon d="M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.7l5.4-.8z" />,
+              },
+            ]
+          : []),
         ...(isCoach && !isAdmin
           ? [
               {

@@ -164,68 +164,74 @@ function DirectoryInner() {
         {/* 自然语言搜索框 */}
         <div className="mt-6 space-y-3 rounded-2xl border border-border bg-white p-5">
           <form
-            className="mx-auto w-full max-w-2xl space-y-3"
+            className="w-full"
             onSubmit={(e) => { e.preventDefault(); updateParams({ q: input.trim() }); }}
           >
-            <div className="relative">
-              <textarea
-                value={displayValue}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={QUERY_PLACEHOLDERS[Math.floor(Date.now() / 30000) % QUERY_PLACEHOLDERS.length]}
-                rows={3}
-                className={`w-full rounded-xl border px-4 py-3 pr-16 text-sm outline-none transition-colors resize-none leading-relaxed ${
-                  speech.isListening ? "border-rose-400 bg-rose-50/30" : "border-border focus:border-brand"
-                }`}
-              />
-              <div className="absolute right-2 top-2 flex items-center gap-1">
-                {speech.isSupported && (
-                  <button
-                    type="button"
-                    onClick={toggleVoice}
-                    title={speech.isListening ? "停止语音输入" : "语音输入"}
-                    className={`relative rounded-full p-1.5 transition-colors ${
-                      speech.isListening
-                        ? "text-rose-500 hover:bg-rose-50"
-                        : "text-muted-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {speech.isListening && (
-                      <span className="absolute inset-0 animate-ping rounded-full bg-rose-400/40" />
-                    )}
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="relative">
-                      <rect x="9" y="2" width="6" height="12" rx="3" />
-                      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" />
-                    </svg>
-                  </button>
-                )}
-                {input && (
-                  <button
-                    type="button"
-                    onClick={() => setInput("")}
-                    className="rounded-full p-1.5 text-muted-foreground hover:bg-muted"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <path d="M18 6L6 18M6 6l12 12" />
-                    </svg>
-                  </button>
-                )}
+            <div className="flex items-center gap-2.5">
+              <div className="relative min-w-0 flex-1">
+                <textarea
+                  value={displayValue}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      updateParams({ q: input.trim() });
+                    }
+                  }}
+                  placeholder={QUERY_PLACEHOLDERS[Math.floor(Date.now() / 30000) % QUERY_PLACEHOLDERS.length]}
+                  rows={1}
+                  className={`h-12 w-full resize-none rounded-full border py-2.5 pl-5 pr-24 text-sm leading-6 outline-none transition-colors ${
+                    speech.isListening ? "border-rose-400 bg-rose-50/30" : "border-border focus:border-brand"
+                  }`}
+                />
+                <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                  {speech.isSupported && (
+                    <button
+                      type="button"
+                      onClick={toggleVoice}
+                      title={speech.isListening ? "停止语音输入" : "语音输入"}
+                      className={`relative rounded-full p-1.5 transition-colors ${
+                        speech.isListening
+                          ? "text-rose-500 hover:bg-rose-50"
+                          : "text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {speech.isListening && (
+                        <span className="absolute inset-0 animate-ping rounded-full bg-rose-400/40" />
+                      )}
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="relative">
+                        <rect x="9" y="2" width="6" height="12" rx="3" />
+                        <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" />
+                      </svg>
+                    </button>
+                  )}
+                  {input && (
+                    <button
+                      type="button"
+                      onClick={() => setInput("")}
+                      className="rounded-full p-1.5 text-muted-foreground hover:bg-muted"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground">
-                {speech.isListening ? (
-                  <span className="text-rose-500">正在聆听…说出你的诉求，说完再次点击麦克风结束</span>
-                ) : speech.error ? (
-                  <span className="text-rose-500">语音识别失败：{speech.error}，请检查麦克风权限后重试</span>
-                ) : (
-                  <>描述你的背景、痛点和期待——AI 会帮你匹配最合适的教练{speech.isSupported ? "（也可以点麦克风语音输入）" : ""}</>
-                )}
-              </p>
               <button type="submit" disabled={!input.trim() || loading}
-                className="rounded-xl bg-brand px-6 py-2.5 text-sm font-medium text-white transition-opacity hover:bg-brand-hover disabled:opacity-50">
+                className="h-12 shrink-0 rounded-full bg-brand px-6 text-sm font-medium text-white transition-opacity hover:bg-brand-hover disabled:opacity-50">
                 {loading ? "匹配中…" : "开始匹配"}
               </button>
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {speech.isListening ? (
+                <span className="text-rose-500">正在聆听…说出你的诉求，说完再次点击麦克风结束</span>
+              ) : speech.error ? (
+                <span className="text-rose-500">语音识别失败：{speech.error}，请检查麦克风权限后重试</span>
+              ) : (
+                <>描述你的背景、痛点和期待——AI 会帮你匹配最合适的教练{speech.isSupported ? "（也可以点麦克风语音输入）" : ""}</>
+              )}
+            </p>
           </form>
 
           {/* 次级筛选 */}
@@ -402,6 +408,11 @@ function DirectoryInner() {
                             <span className="rounded-full bg-brand-light px-2 py-0.5 text-[10px] font-semibold text-brand">Peer</span>
                           )}
                           {c.verified && <VerifiedBadge size={16} />}
+                          {c.recommended && (
+                            <span className="rounded-full bg-gold-light px-2 py-0.5 text-[10px] font-semibold text-gold-dark">
+                              推荐
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                           {c.headline || t("card.fallbackHeadline")}

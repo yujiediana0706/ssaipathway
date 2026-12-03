@@ -11,8 +11,8 @@
   },
   "header": {
     "editTitle": "编辑教练主页",
-    "createTitle": "成为 Pathway 真人教练",
-    "description": "完善资料后即可开放预约。学历与工作证明为平台强制留档材料，仅管理员可见；你也可以之后再申请 Verified 认证。"
+    "createTitle": "申请成为 Peer 或 Coach",
+    "description": "先选择身份类型（Peer 伙伴 / Coach），完善资料并提交学历与工作证明；审核通过后身份即生效。你可以随时回到这里查看申请进度。"
   },
   "avatar": {
     "title": "头像照片",

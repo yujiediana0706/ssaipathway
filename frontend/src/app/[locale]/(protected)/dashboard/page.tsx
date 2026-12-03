@@ -27,6 +27,16 @@ interface OptimizeSessionLite {
   updatedAt: string;
 }
 
+const APPLICATION_STATUS_TEXT: Record<string, string> = {
+  draft: "草稿未提交",
+  submitted: "等待审核",
+  under_review: "审核中",
+  needs_info: "待补充材料",
+  approved: "已通过",
+  rejected: "未通过",
+  withdrawn: "已撤回",
+};
+
 export default function DashboardPage() {
   const t = useTranslations("dashboard");
   const locale = useLocale();
@@ -38,6 +48,9 @@ export default function DashboardPage() {
   const [success, setSuccess] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [canBootstrap, setCanBootstrap] = useState(false);
+  // 身份申请状态：Peer 用户也能在个人中心直接看到申请进度
+  const [application, setApplication] = useState<{ status: string; role: "peer" | "coach" | null } | null>(null);
+  const [roleActive, setRoleActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadResumes = useCallback(async () => {
@@ -73,6 +86,15 @@ export default function DashboardPage() {
           const d = await res.json();
           setIsAdmin(!!d.isAdmin);
           setCanBootstrap(!!d.bootstrapEligible);
+          setRoleActive(!!d.role && d.role !== "none" && d.roleStatus === "active");
+          if (d.applicationStatus && d.applicationStatus !== "withdrawn") {
+            setApplication({
+              status: d.applicationStatus,
+              role: d.requestedRole === "coach" || d.requestedRole === "peer" ? d.requestedRole : null,
+            });
+          } else {
+            setApplication(null);
+          }
         }
       } catch { /* ignore */ }
     })();
@@ -152,6 +174,27 @@ export default function DashboardPage() {
             {t("header.description")}
           </p>
         </header>
+
+        {/* 身份申请进度：Peer / Coach 申请人都在这里直接找到入口 */}
+        {application && (
+          <Link
+            href="/become-coach"
+            className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-brand bg-gradient-to-r from-brand-light to-sage p-5 transition-all hover:shadow-md"
+          >
+            <div>
+              <h2 className="text-sm font-semibold text-brand">
+                我的 {application.role ? (application.role === "coach" ? "Coach" : "Peer") : ""} 申请 ·{" "}
+                {APPLICATION_STATUS_TEXT[application.status] ?? "处理中"}
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                查看审核进度、补充材料或撤回申请
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full bg-brand px-4 py-2 text-xs font-medium text-white">
+              查看申请进度 →
+            </span>
+          </Link>
+        )}
 
         {/* 账号信息 */}
         <section className="mb-6 rounded-2xl border border-border bg-white p-6">
@@ -279,9 +322,16 @@ export default function DashboardPage() {
               <p className="text-sm font-medium text-brand">{t("coachMarket.myBookings")}</p>
               <p className="mt-1 text-xs text-muted-foreground">{t("coachMarket.myBookingsHint")}</p>
             </Link>
-            <Link href="/coach/manage" className="rounded-xl border border-border p-4 transition-colors hover:border-brand hover:bg-brand-light/30">
-              <p className="text-sm font-medium text-brand">{t("coachMarket.coachCenter")}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t("coachMarket.coachCenterHint")}</p>
+            <Link
+              href={roleActive ? "/coach/manage" : "/become-coach"}
+              className="rounded-xl border border-border p-4 transition-colors hover:border-brand hover:bg-brand-light/30"
+            >
+              <p className="text-sm font-medium text-brand">
+                {roleActive ? t("coachMarket.coachCenter") : t("coachMarket.applyTitle")}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {roleActive ? t("coachMarket.coachCenterHint") : t("coachMarket.applyHint")}
+              </p>
             </Link>
             {(isAdmin || canBootstrap) && (
               <Link href="/admin/verifications" className="rounded-xl border border-border p-4 transition-colors hover:border-brand hover:bg-brand-light/30">

@@ -474,6 +474,7 @@ export default function BecomeCoachPage() {
       if (!res.ok) { setError(data.error || t("errors.saveFailed")); return; }
       track("role_application_submitted", { requested_role });
       await load();
+      window.dispatchEvent(new Event("role-application-updated"));
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setSaving(false);
@@ -495,6 +496,7 @@ export default function BecomeCoachPage() {
       if (!res.ok) { setError(data.error || t("errors.saveFailed")); return; }
       setDraftMsg(t("draft.saved"));
       await load();
+      window.dispatchEvent(new Event("role-application-updated"));
     } finally {
       setSavingDraft(false);
     }
@@ -514,6 +516,7 @@ export default function BecomeCoachPage() {
       if (!res.ok) { setError(data.error || "撤回失败，请稍后重试"); return; }
       track("role_application_withdrawn", {});
       await load();
+      window.dispatchEvent(new Event("role-application-updated"));
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setWithdrawing(false);

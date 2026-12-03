@@ -11,8 +11,8 @@
   },
   "header": {
     "editTitle": "Edit your coach profile",
-    "createTitle": "Become a Pathway coach",
-    "description": "Complete your profile to start taking bookings. Education and work proof are required records for the platform and are visible only to admins; you can apply for Verified status later."
+    "createTitle": "Apply to join as a Peer or Coach",
+    "description": "Choose a role (Peer or Coach), complete your profile and submit education/work proof. Your role activates after review, and you can come back here anytime to check the progress."
   },
   "avatar": {
     "title": "Profile photo",

@@ -87,7 +87,7 @@
     "viewAll": "查看全部教练 →",
     "loading": "加载教练中…",
     "empty": "暂时还没有教练，欢迎申请。",
-    "becomeCoach": "成为教练",
+    "becomeCoach": "申请成为 Peer / Coach",
     "perSession": "¥{price} / {duration} 分钟",
     "contactForPrice": "私信询价",
     "freeDuringBeta": "按教练定价",

@@ -101,8 +101,8 @@
   "roles": {
     "studentTitle": "我是学员",
     "studentDesc": "登录后进入转型工作台：做诊断、看报告、预约教练。",
-    "coachTitle": "我是教练 / 想成为教练",
-    "coachDesc": "请先从「成为教练」提交申请；审核通过后用同一账号登录，会直接进入教练专区。",
-    "coachLink": "去成为教练 →"
+    "coachTitle": "我是 Peer / Coach 或想加入",
+    "coachDesc": "请先从「身份申请」提交申请；审核通过后用同一账号登录，会直接进入你的身份工作区。",
+    "coachLink": "去提交身份申请 →"
   }
 }

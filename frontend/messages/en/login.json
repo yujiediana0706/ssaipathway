@@ -102,7 +102,7 @@
     "studentTitle": "I'm here to learn",
     "studentDesc": "Sign in to your transition hub for assessments, reports and booking coaches.",
     "coachTitle": "I'm a coach / want to coach",
-    "coachDesc": "Apply via “Become a coach” first. Once approved, sign in with the same account to enter the Coach zone.",
-    "coachLink": "Become a coach →"
+    "coachDesc": "Apply via “Role application” first. Once approved, sign in with the same account to enter your role workspace.",
+    "coachLink": "Submit a role application →"
   }
 }

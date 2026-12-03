@@ -14,13 +14,15 @@
   },
   "coachMarket": {
     "title": "Human coaches",
-    "description": "Have 1:1 video sessions with people who've been there. Pricing is set by each coach and matched manually by the platform. You can also apply to become a coach.",
+    "description": "Have 1:1 video sessions with people who've been there. Pricing is set by each coach and matched manually by the platform. You can also apply to join as a Peer or Coach.",
     "findCoach": "🔍 Find a coach",
     "findCoachHint": "Filter by company, school, or topic",
     "myBookings": "📅 My bookings",
     "myBookingsHint": "View slots, join sessions, leave reviews",
-    "coachCenter": "🧑‍🏫 I'm a coach",
+    "coachCenter": "🧑‍🏫 Coach center",
     "coachCenterHint": "Publish your profile, manage slots and earnings",
+    "applyTitle": "🧑‍🏫 Apply as a Peer or Coach",
+    "applyHint": "Submit a role application and track its progress",
     "adminReview": "🛡️ Coach applications",
     "adminReviewHint": "Review coach applications and documents"
   },

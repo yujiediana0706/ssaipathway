@@ -251,6 +251,17 @@ function buildCoachSearchText(c: {
   return parts.filter(Boolean).join("\n").trim();
 }
 
+/** 学历/公司列表中的占位值（NA、暂无等）不应当作真实经历展示或打认证标 */
+const ORG_PLACEHOLDER = /^(n\/?a|n\.a\.?|none|null|nil|na|无|暂无|没有|未填写|尚未填写|-+|—+|\/+)$/i;
+
+function cleanOrgList(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => v.trim())
+    .filter((v) => v && !ORG_PLACEHOLDER.test(v));
+}
+
 function toIso(v: Timestamp | string | undefined | null): string {
   if (!v) return now();
   if (typeof v === "string") return v;
@@ -267,8 +278,8 @@ function parseCoach(id: string, row: Record<string, unknown>): MarketplaceCoach 
     bio: (row.bio as string) ?? null,
     location_city: (row.location_city as string) ?? null,
     location_country: (row.location_country as string) ?? null,
-    companies: (row.companies as string[]) ?? [],
-    schools: (row.schools as string[]) ?? [],
+    companies: cleanOrgList(row.companies),
+    schools: cleanOrgList(row.schools),
     topic_tags: (row.topic_tags as string[]) ?? [],
     focus_areas: (row.focus_areas as string[]) ?? [],
     price_single: row.price_single != null ? Number(row.price_single) : null,
@@ -453,8 +464,8 @@ export async function upsertCoachProfile(userId: string, input: CoachProfileInpu
     bio: input.bio ?? null,
     location_city: input.location_city ?? null,
     location_country: input.location_country ?? null,
-    companies: input.companies ?? [],
-    schools: input.schools ?? [],
+    companies: cleanOrgList(input.companies),
+    schools: cleanOrgList(input.schools),
     topic_tags: input.topic_tags ?? [],
     focus_areas: input.focus_areas ?? [],
     price_single: input.price_single ?? null,
