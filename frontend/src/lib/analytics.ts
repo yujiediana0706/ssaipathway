@@ -3,6 +3,9 @@
 
 export const EVENTS = {
   pageView: "page_view",
+  // 学员入口（二维码 / 渠道链接）落地与注册完成，用于渠道归因
+  entryLand: "entry_land",
+  signupComplete: "signup_complete",
   quizStart: "quiz_start",
   quizAnswer: "quiz_answer",
   quizComplete: "quiz_complete",

@@ -7,11 +7,55 @@ import { useTranslations } from "next-intl";
 import { useAuth } from "@/lib/auth";
 import { authHeaders, getFirebaseAuth } from "@/lib/firebase";
 import { getStoredUser, syncUserToSupabase } from "@/lib/userStore";
+import { readEntrySource } from "@/lib/entrySource";
+import { track } from "@/lib/analyticsClient";
+import { EVENTS } from "@/lib/analytics";
 import SiteFooter from "@/components/SiteFooter";
 import Logo from "@/components/Logo";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
 
 type Mode = "signin" | "signup";
+
+// 「注册/登录完成后回到哪里」：邮箱验证会把用户推出当前页面，
+// 所以 next 必须落本地，验证完重新登录时还能回到原来的报告页。
+const NEXT_KEY = "pathway:next";
+const NEXT_TTL_MS = 2 * 60 * 60 * 1000;
+
+/** 只接受站内相对路径，挡掉 //evil.com 这类开放跳转 */
+function safeNext(raw?: string | null): string {
+  const value = (raw || "").trim();
+  if (!value.startsWith("/") || value.startsWith("//")) return "";
+  return value;
+}
+
+function rememberNext(path: string): void {
+  try {
+    localStorage.setItem(NEXT_KEY, JSON.stringify({ path, at: Date.now() }));
+  } catch {
+    // ignore
+  }
+}
+
+function readPendingNext(): string {
+  try {
+    const raw = localStorage.getItem(NEXT_KEY);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as { path?: string; at?: number };
+    if (!parsed?.path || !parsed?.at) return "";
+    if (Date.now() - parsed.at > NEXT_TTL_MS) return "";
+    return safeNext(parsed.path);
+  } catch {
+    return "";
+  }
+}
+
+function clearPendingNext(): void {
+  try {
+    localStorage.removeItem(NEXT_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 function LoginInner() {
   const t = useTranslations("login");
@@ -21,7 +65,7 @@ function LoginInner() {
 
   const displayName = profile?.name || user?.displayName || user?.email?.split("@")[0] || "";
   const inviteParam = (searchParams.get("invite") || "").trim();
-  const next = searchParams.get("next") || "";
+  const next = safeNext(searchParams.get("next"));
   const justVerified = searchParams.get("verified") === "1";
   const unverified = searchParams.get("unverified") === "1";
   const modeParam = searchParams.get("mode");
@@ -146,6 +190,12 @@ function LoginInner() {
       active = false;
     };
   }, [inviteParam, inviteRetry]);
+
+  // 带 next 进来时先记到本地：注册会先跳到邮箱验证页并退出登录，
+  // 回来重新登录时仍能回到原页面（例如刚生成的那份报告）。
+  useEffect(() => {
+    if (next) rememberNext(next);
+  }, [next]);
 
   // 已登录但有 next 参数（如邮箱验证后回来、protected 页面被拦下来的）→ 直接跳
   // 否则停留在 login 页给用户看到登录/注册界面
@@ -289,6 +339,9 @@ function LoginInner() {
           }
         }
 
+        // 扫码进来的学员：注册完回到原来的报告页，而不是被丢回 onboarding
+        const pendingNext = next || readPendingNext();
+
         if (err) {
           setError(friendlyAuthError(err));
           setSignupInProgress(false);
@@ -312,9 +365,21 @@ function LoginInner() {
             void syncUserToSupabase(stored);
           }
           setSignupInProgress(false);
-          if (resolvedType) {
+          if (pendingNext) {
+            clearPendingNext();
+            setTimeout(() => router.replace(pendingNext), 300);
+          } else if (resolvedType) {
             setTimeout(() => router.replace(inviteLandingPath(resolvedType)), 300);
           }
+        }
+        if (!err) {
+          const entry = readEntrySource();
+          track(EVENTS.signupComplete, {
+            invite_type: resolvedType || "none",
+            src: entry?.src || "",
+            ref: entry?.ref || "",
+            has_next: pendingNext ? "1" : "0",
+          });
         }
         // 若无需验证（session 直接返回），useEffect 会自动跳转
       } else {
@@ -338,8 +403,11 @@ function LoginInner() {
           }
           // 手动跳转
           setTimeout(async () => {
-            if (next) {
-              router.replace(next);
+            // 当前链接的 next 优先；其次是注册前记下的（邮箱验证会中断上一次会话）
+            const pending = next || readPendingNext();
+            if (pending) {
+              clearPendingNext();
+              router.replace(pending);
               return;
             }
             // 邀请类型：当前链接上的码 > 本地缓存 > 服务端档案
@@ -498,6 +566,13 @@ function LoginInner() {
             {resendHint && <p className="mt-3 text-xs text-muted-foreground">{resendHint}</p>}
             <button
               onClick={() => {
+                // 扫码学员：优先回到注册前的报告页（数据仍在本机，稍后验证邮箱即同步）
+                const pending = next || readPendingNext();
+                if (pending) {
+                  clearPendingNext();
+                  router.replace(pending);
+                  return;
+                }
                 const storedType = localStorage.getItem("pathway:invite-type");
                 const target =
                   inviteType || (storedType === "peer" || storedType === "coach" ? storedType : null);
@@ -735,7 +810,7 @@ function LoginInner() {
               </button>
             )}
 
-            {mode === "signup" && (inviteRequired || inviteChecking || inviteCheckFailed) && (
+            {mode === "signup" && (inviteRequired || inviteCheckFailed) && (
               <Field label={t("consent.inviteLabel")} htmlFor="login-invite">
                 <input
                   id="login-invite"
@@ -749,9 +824,6 @@ function LoginInner() {
                   autoComplete="off"
                   className="input-primary"
                 />
-                {inviteChecking && (
-                  <p className="mt-2 text-xs text-muted-foreground">{t("invite.checking")}</p>
-                )}
                 {inviteCheckFailed && (
                   <p className="mt-2 text-xs text-amber-700">{t("invite.checkFailed")}</p>
                 )}

@@ -452,7 +452,7 @@ function LoadingState() {
   );
 }
 
-function ReportContent({ profile }: { profile: UserProfileInput }) {
+function ReportContent({ profile, returnTo }: { profile: UserProfileInput; returnTo: string }) {
   const t = useTranslations("report");
   const locale = useLocale();
   const [report, setReport] = useState<ReportData | null>(null);
@@ -460,6 +460,10 @@ function ReportContent({ profile }: { profile: UserProfileInput }) {
   const [focusDirection, setFocusDirection] = useState<string | undefined>(undefined);
   const [saveState, setSaveState] = useState<"idle" | "anon" | "ask" | "saved">("idle");
   const { user } = useAuth();
+
+  // 注册 / 登录后回到这份报告：报告内容此时已在本机，账号接上即可保存
+  const signupHref = `/login?mode=signup&next=${encodeURIComponent(returnTo)}`;
+  const signinHref = `/login?next=${encodeURIComponent(returnTo)}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -621,25 +625,23 @@ function ReportContent({ profile }: { profile: UserProfileInput }) {
         )}
 
         {saveState === "anon" && (
-          <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-5 py-4">
-            <div>
-              <p className="text-sm font-medium text-foreground">这份报告只存在当前设备</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                登录或注册后，报告会存进账户，下次打开还能继续用。
-              </p>
-            </div>
-            <div className="flex gap-2">
+          <div className="mb-8 rounded-2xl border border-brand/25 bg-brand-light/40 px-5 py-5">
+            <p className="text-sm font-semibold text-foreground">注册后，这份报告会存进你的账户</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              现在只存在这台设备上。注册后换设备、下次打开都能继续看，也能把报告直接发给 Coach / Peer。
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
               <Link
-                href="/login"
+                href={signupHref}
                 className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-hover"
               >
-                登录
+                注册并保存报告
               </Link>
               <Link
-                href="/login?mode=signup"
-                className="rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+                href={signinHref}
+                className="rounded-xl border border-border bg-white px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
               >
-                注册
+                已有账号，登录
               </Link>
             </div>
           </div>
@@ -933,6 +935,24 @@ function ReportContent({ profile }: { profile: UserProfileInput }) {
           </section>
         )}
 
+        {/* 报告读完后的注册引导：把这份报告带回账号 */}
+        {!user && (
+          <section className="mt-4 rounded-2xl border border-brand bg-gradient-to-br from-brand-light to-white px-6 py-6 text-center">
+            <p className="text-base font-semibold text-brand">把这份报告带走</p>
+            <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-muted-foreground">
+              注册一个账号，测评结果、画像和报告都会保存下来，换设备也能继续；之后约 Coach / Peer 也只需要登录。
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Link href={signupHref} className="btn-primary">
+                注册并保存报告
+              </Link>
+              <Link href={signinHref} className="btn-secondary">
+                已有账号，登录
+              </Link>
+            </div>
+          </section>
+        )}
+
         {/* 开始转型 CTA */}
         <section className="sticky bottom-0 -mx-6 mt-4 border-t border-border bg-background/90 px-6 py-5 backdrop-blur sm:-mx-8 sm:px-8">
           <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
@@ -977,6 +997,9 @@ export default function ReportPage() {
 function ReportInner() {
   const searchParams = useSearchParams();
   const profile = parseParams(searchParams);
-  return <ReportContent profile={profile} />;
+  // 注册 / 登录后回到同一份报告（带上当前查询参数，避免 URL 参数是唯一数据源时丢内容）
+  const query = searchParams.toString();
+  const returnTo = query ? `/report?${query}` : "/report";
+  return <ReportContent profile={profile} returnTo={returnTo} />;
 }
 

@@ -212,6 +212,11 @@ export default function AppSidebar({ fixed = false }: { fixed?: boolean }) {
                       icon: <Icon d="M4 8h16v10H4zM8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M12 12v3" />,
                     },
                     {
+                      href: "/admin/coachee-qr",
+                      label: "学员二维码",
+                      icon: <Icon d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z" />,
+                    },
+                    {
                       href: "/leads",
                       label: "线索跟进",
                       icon: <Icon d="M4 6h16v5H4zM4 15h10v5H4zM17.5 15.5l2.5 2.5" />,
