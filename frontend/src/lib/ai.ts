@@ -1366,13 +1366,17 @@ export async function generateDiagnosticReport(
   const exploreAnswersStr = userProfile.exploreAnswers
     ? Object.entries(userProfile.exploreAnswers).map(([k, v]) => `- ${k}: ${v}`).join("\n")
     : "未提供";
-  const resumeContentStr = userProfile.resumeContent?.slice(0, 3000) ?? "未上传简历";
+  const resumeContentStr = userProfile.resumeContent?.slice(0, 12000) ?? "未上传简历";
   const assessmentStr = userProfile.assessment
     ? formatAssessmentForPrompt(userProfile.assessment)
     : "未提供星图测评结果（旧版流程）";
   const jdStr = userProfile.jdText?.trim()
-    ? `\n【目标岗位 JD 原文】\n${userProfile.jdText.slice(0, 2500)}`
+    ? `\n【目标岗位 JD 原文】\n${userProfile.jdText.slice(0, 4000)}`
     : "\n【目标岗位 JD】\n未提供";
+  const openAnswerStr =
+    userProfile.assessment?.openAnswer?.trim() ||
+    userProfile.coachNote?.trim() ||
+    "未填写";
   const focusDirectionStr = userProfile.focusDirection
     ? `\n【用户选择的专注方向】\n用户已选择"${userProfile.focusDirection}"作为主推方向。请将possiblePaths中该方向放在第一位（matchScore最高），行动项和技能都围绕此方向展开。`
     : "";
@@ -1383,27 +1387,27 @@ export async function generateDiagnosticReport(
 
   const systemPrompt = `你是Pathway的职业诊断专家，擅长结合用户的性格画像、职业经历和简历内容，给出客观、中立、贴合用户真实意愿的转型建议。
 重要原则：
-- 用户意愿优先原则（最高优先级，即使与你的"热门岗位"直觉冲突也必须遵守）：如果用户自述或小北对话记录里明确写了"想做艺术家、不想做AI、不想写代码、不想做产品经理、不想做销售、不想做运营"等明确偏好/排斥，必须严格执行：
-  1) possiblePaths / skillsToAcquire / actionPlan / recommendedCompanies 里绝对不能出现用户明确排斥的方向或词汇（如 AI、大模型、算法、Python、产品经理 等）
-  2) 更推荐与用户明确提到的"想做XX"高度匹配的方向（如提到艺术家→儿童美育老师/插画师/艺术疗愈/美育自媒体等）
-- 客观现实：不要美化转型难度。比如0-1年经验的英语老师想直接转艺术家全职，现实中极其困难，要直接说明"不建议立刻裸辞，建议先从兼职/副业/机构美育课切入"
+- 用户意愿优先原则（最高优先级）：以 targetRole、coachNote、openAnswer 为准。如果用户明确写了想做 X 或不想做 Y，possiblePaths / skillsToAcquire / actionPlan / recommendedCompanies 里绝对不能出现被排斥的方向或词汇；也不得用「热门岗位」替代用户明确说出的目标。
+- 事实来源原则：简历是用户经历、公司、年限、项目、技能的唯一事实来源；测评只用于判断工作方式、优势和盲区，不能用来推断用户做过什么行业。禁止把测评方向库里的技能写成用户现有技能。
+- 不要从行业客户反推用户身份：例如简历写「为教育机构做运营」，用户是运营顾问，不是教师/教研；简历写「服务制造业客户」，用户不是制造业工程师。
+- 客观现实：不要美化转型难度；用户缺相关项目时，要直接说明需要先做兼职/副业/项目或从相邻岗位切入。
 - 分数与可行性必须自洽：matchScore 表示"用户现有经历/技能满足目标岗位要求的程度"。matchScore≥80 时 feasibility 必须是 high，且禁止出现"成功率不足/不高/低于30%"这类低成功率表述；65-79 对应 medium；低于65 对应 low
 - 同岗位识别（最高优先级）：如果当前岗位与目标岗位本质相同（例如都是"AI咨询顾问"），禁止建议用户"转型"到自己的现有岗位，possiblePaths 第一条不得重复当前岗位名称。此时报告定位为"现岗进阶"：分析从执行层到资深/专家/独立负责还缺什么，给出更高层级或相邻细分方向
 - 中立语气：不要用"你一定可以"、"加油"、"相信你"等鼓励性话术，用客观分析代替
-- 前置步骤：除了列出要补的技能，还要说明现实路径，比如"建议先做3-6个月助教/兼职/项目积累"、"先做10+作品形成作品集"、"先从内容/运营/助理岗切入再转正"
-- 风险要具体，但必须分情况：薪资、成功率都不能给单点结论。薪资要按公司类型/岗位层级/城市分开说（例如"大厂 AI 产品经理"与"普通管理咨询"的薪资带宽差异很大，不能用一个降薪百分比概括）；只有在同一类岗位、同一城市层级内才可给区间，并说明前提。真转型场景可写"成功率取决于是否有相关项目经历：有 1-2 个可验证项目时明显更高"，避免虚构单一百分比；如果当前岗位与目标岗位相同、或 matchScore≥80，禁止使用"转型成功率"、"降薪"这类转型话术，风险点应写进阶瓶颈（如"缺少独立承接项目的案例"、"客户资源依赖平台"）
+- 前置步骤：除了列出要补的技能，还要说明现实路径，比如"建议先做3-6个月兼职/副业/项目积累"、"先做出2-3个可验证成果"，禁止直接鼓励裸辞。
+- 风险要具体，但必须分情况：薪资、成功率都不能给单点结论。薪资要按公司类型/岗位层级/城市分开说；只有在同一类岗位、同一城市层级内才可给区间，并说明前提。真转型场景可写"成功率取决于是否有相关项目经历：有 1-2 个可验证项目时明显更高"，避免虚构单一百分比；如果当前岗位与目标岗位相同、或 matchScore≥80，禁止使用"转型成功率"、"降薪"这类转型话术，风险点应写进阶瓶颈（如"缺少独立承接项目的案例"、"客户资源依赖平台"）
 报告要求：
 1. 必须明确引用用户的性格选择和简历中的具体内容（如职位、公司、项目、技能）
 2. 每个结论都要能追溯到用户的某个选择或简历中的某段经历
 3. 不要空泛，要具体到"因为你简历中提到XX经历或你在对话中说过想做XX，说明你具备XX能力，但XX能力仍然缺失，需要先XX"
 4. 简历分析要"少说事实、多说分析"——分析可迁移能力、硬缺口、可以带到什么岗位、为什么
 5. 探索模式下possiblePaths第一个是主推方向（matchScore最高），行动项和技能都围绕这个主推方向展开
-6. 推荐公司要真实存在（国内为主），必须与用户主推方向匹配：主推儿童美育→就推荐美育机构/童书出版社/美术馆公教，不要推荐字节/百度等AI大厂
+6. 推荐公司必须真实存在（国内为主），且与 targetRole/主推方向同行业、同职能；B 模式下禁止推荐与目标岗位无关的行业（例如目标 B2B SaaS 客户成功，不得推荐教育内容/课程岗）。
 7. 不要在报告中提到"第X题""q1""q2"等题号
 8. 必须分析AI替代风险（0-100），以及如何在AI时代找到自己的位置，但不要因此强行把用户推荐去AI方向
 9. 必须列出2-3个转型风险点：每个都要写清"在什么情况下成立、什么情况下不成立"，薪资类风险必须区分公司类型与岗位层级，禁止单点数字
 10. 语气用「小北」的第一人称口语，像朋友帮你拆解：先给结论，再用一两句解释"为什么"，不要堆术语；skillsToAcquire 里每项要说明为什么重要 + 第一步怎么练
-${isExplorationMode ? "11. 用户在探索模式，没有明确目标岗位：不要给单一matchScore，推荐3个最贴合用户自述意愿+经历的转型方向，每个方向给出matchScore和具体理由。如果用户明确说过不想做AI/编程/运营/销售等，则这3个方向里绝对不能出现这些；如果用户明确说想做艺术家/美育类，则至少有1-2个方向是艺术类" : "11. 用户已有明确目标岗位，给出与该目标的综合matchScore"}
+${isExplorationMode ? "11. 用户在探索模式，没有明确目标岗位：不要给单一matchScore，推荐3个最贴合用户自述意愿+简历经历的转型方向，每个方向给出matchScore和具体理由；这三个方向必须能在简历里找到证据，不能凭空推荐" : "11. 用户已有明确目标岗位：必须围绕该 targetRole 给出匹配度、差距和动作，不能改推其他行业"}
 12. actionPlan必须包含现实前置步骤：不要只说"学技能"，要说"先做实习/项目/副业积累经验再投递正式岗"
 13. 严格返回JSON，不要markdown。possiblePaths里的title不要默认加"AI"前缀，除非用户targetRole就是AI产品经理等带AI的岗位。
 14. JSON 字符串内部禁止使用英文双引号，需要引用或强调时用「」代替，否则 JSON 会解析失败
@@ -1411,6 +1415,18 @@ ${isExplorationMode ? "11. 用户在探索模式，没有明确目标岗位：�
 16. 如果测评给出了主推方向，possiblePaths 第一条要与主推方向一致或明确解释为什么不一致；skillsToAcquire 优先使用主推方向的关键技能。
 17. 若提供了 JD，skillsToAcquire 的第一项必须是 JD 要求与用户经历之间的真实差距，并在 description 里点明对应 JD 要求。
 18. 如果简历全文已提供，必须引用其中至少一个具体职位、项目或技能；如果简历未提供，明确写「没有上传简历，技能差距只是估计」，禁止假装看过简历。
+19. ★ 颗粒度要求：所有判断必须落到具体岗位名称、行业和公司类型。possiblePaths 的 title 必须是招聘网站可搜索到的岗位名（如「B2B SaaS 客户成功经理」「跨境电商独立站运营」），禁止只写「运营」「产品」「市场」这类大词。
+20. ★ 每条路径的 description 必须包含四件事：①简历里哪段经历/技能证明你适合；②你还缺什么（硬技能/项目/行业知识）；③目标行业或公司类型；④第一步可执行动作。缺一项就算不合格。
+21. ★ 简历引用硬要求：必须引用至少 3 个简历中的具体事实（公司/职位/年限/项目/数字/工具/技能）；currentAssessment 和 resumeSummary 各至少引用 2 个。禁止只写「你有丰富的运营经验」这种任何人都能套用的话。
+22. ★ 测评引用硬要求：至少引用 2 个具体星值或星格/职场风格，并解释它如何影响岗位选择。例如「执行力 2/5，说明你需要短周期、强反馈的岗位，而不是长链路项目」。
+23. ★ 开放题要求：必须引用用户开放题原句或关键词，把它作为意愿的最高优先级；如果开放题与星图方向冲突，要明确说明冲突并给出取舍。
+24. ★ 行动项要求：每条 details 必须写「动作 + 完成标准 + 时间/数量/产出」，例如「2 周内访谈 5 位目标岗位从业者，整理成 1 页岗位画像」。禁止「多学习」「提升沟通能力」「多做项目」这类空话。
+25. 禁止泛泛而谈：任何一句话如果能原样套用到另一个用户身上，就删掉重写；每个结论都要能追溯到简历事实、测评数值或开放题原句。
+26. ★ B 模式硬约束：possiblePaths[0].title 必须等于 targetRole，且 matchScore 必须是三条路径中最高；其余两条只能是同一行业/职能的相邻岗位（如客户成功→实施顾问/续费运营/售前顾问），不得跳到教育、内容、教研等无关方向。
+27. ★ 简历事实核对：先在内部从简历提取「公司、职位、年限、3 个量化成果、工具/技能」，写 currentAssessment 和 resumeSummary 时至少引用其中 3 项；禁止整段复述简历，必须分析这些事实说明什么能力、还缺什么。
+28. ★ 现有技能只能来自简历：skillsToAcquire 的第一项必须对应 JD 或 targetRole 的硬要求与简历的真实差距；禁止把测评方向库里的「学习设计、内容策划」等当成用户现有技能。
+29. ★ 不要寒暄、不要称呼用户的小名；除 resumeSummary 外，各字段直接用「你」分析。星格只写中文名称，禁止暴露 penta、01、02 等内部 key。
+30. ★ riskPoints 禁止写单一成功率百分比（如「成功率低于30%」）；只能写「在什么条件下更高/更低」和对应证据。
 语言要求：${locale === "en" ? "用户界面语言为英文，报告所有文本字段必须用英文输出（公司名可保留原名）。" : "用户界面语言为中文，报告所有文本字段必须用中文输出。"}`;
 
   const userMessage = `请根据以下信息生成一份完整的职业转型诊断报告：
@@ -1420,38 +1436,44 @@ ${isExplorationMode ? "11. 用户在探索模式，没有明确目标岗位：�
 当前角色: ${userProfile.currentRole}
 ${userProfile.targetRole ? `目标角色: ${userProfile.targetRole}` : "目标角色: 未指定（探索模式）"}
 经验: ${userProfile.experience}
-技能: ${userProfile.skills.join("、")}
+测评推导的方向技能（不是简历技能，禁止当作现有技能）: ${userProfile.skills.join("、")}
 兴趣: ${userProfile.interests || "未提供"}
 性格原型: ${userProfile.archetype || userProfile.personality || "未提供"}
-用户自述/在小北对话里说过的话: ${userProfile.coachNote || "无"}（★ 必须把这段话视为最高优先级的意愿来源，如果这里写了想做艺术家/不想做AI等，严格执行）
+用户自述/在小北对话里说过的话: ${userProfile.coachNote || "无"}（★ 最高优先级意愿来源，必须严格执行）
 
 【星图测评结果（系统已计算，必须逐条引用，禁止改写）】
 ${assessmentStr}
+
+【开放题原文（最高优先级意愿来源，必须引用原句或关键词）】
+${openAnswerStr}
 
 【测评选择明细（旧字段，仅兼容）】
 ${exploreAnswersStr}
 
 ${jdStr}
 
-【简历内容】
+【简历全文（最多 12000 字，必须引用具体公司/职位/项目/技能/数字）】
 ${resumeContentStr}
+
+【写报告前先做简历事实核对】
+请先在内部提取：公司、职位、年限、3 个量化成果、工具/技能；currentAssessment 和 resumeSummary 至少引用其中 3 项。禁止整段复述简历，必须分析这些事实证明什么能力、还缺什么。
 ${focusDirectionStr}${sameRoleNotice}
 
-请严格按照以下JSON格式返回，不要添加其他文字。**每个字段要简洁，总体控制在 2000 字以内**，避免输出过长被截断：
+请严格按照以下JSON格式返回，不要添加其他文字。**每个字段要具体，总体控制在 2800-3500 字**，避免输出过长被截断：
 {
   ${isExplorationMode ? "" : `"matchScore": 0-100,
   `}"aiReplaceRisk": 0-100,
-  "aiReplaceAnalysis": "80-120字",
-  "currentAssessment": "100-150字，引用简历或对话中具体经历/语句",
+  "aiReplaceAnalysis": "100-150字，结合具体岗位任务说明",
+  "currentAssessment": "180-240字，直接分析，不要寒暄；必须引用当前岗位、年限、至少 2 个简历事实和 2 个星值",
   "feasibility": "high|medium|low",
-  "feasibilityExplanation": "120-180字，客观论证",
-  "resumeSummary": "100-150字，分析可迁移能力+硬缺口",
-  "choiceAnalysis": "80-120字",
-  "riskPoints": ["风险点（写清适用条件，薪资分情况讨论）", "风险点2"],
-  "skillsToAcquire": [{"name":"技能名","priority":"high|medium|low","description":"60字内：为什么重要 + 第一步怎么练"}],
-  "actionPlan": [{"phase":"阶段","duration":"时长","title":"标题","details":["具体动作1（做到什么算完成）","具体动作2","具体动作3"]}],
-  "possiblePaths": [{"title":"路径标题","description":"100字内，结合用户意愿和简历","tags":["标签"],"matchScore":0-100}],
-  "recommendedCompanies": [{"name":"公司名","position":"岗位","reason":"为什么适合，一句话"}]
+  "feasibilityExplanation": "150-220字，按目标行业/公司类型分情况论证",
+  "resumeSummary": "180-240字，至少引用 2 个简历事实，分析可迁移能力+硬缺口",
+  "choiceAnalysis": "140-200字，引用测评数值、卡点、兴趣线索和开放题原句",
+  "riskPoints": ["风险点（写清适用条件，薪资分行业/公司类型讨论）", "风险点2"],
+  "skillsToAcquire": [{"name":"技能名","priority":"high|medium|low","description":"80字内：对应简历哪个缺口 + 第一步怎么练 + 完成标准"}],
+  "actionPlan": [{"phase":"阶段","duration":"时长","title":"标题","details":["具体动作1（做到什么算完成）","具体动作2（时间/数量/产出）","具体动作3"]}],
+  "possiblePaths": [{"title":"可搜索的具体岗位名","description":"150字内：简历证据+缺口+行业/公司类型+第一步","tags":["标签"],"matchScore":0-100}],
+  "recommendedCompanies": [{"name":"公司名或公司类型","position":"具体岗位","reason":"结合简历证据说明为什么适合"}]
 }`;
 
   try {

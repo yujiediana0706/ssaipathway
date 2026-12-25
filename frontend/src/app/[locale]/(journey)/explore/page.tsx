@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/i18n/routing";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useRef, useEffect, Suspense, useMemo } from "react";
+import { useState, useRef, useEffect, Suspense, useMemo, type ReactNode } from "react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
 import {
@@ -87,9 +87,9 @@ const PART: Record<Exclude<Stage, "generating">, { index: number; label: Bi }> =
 
 const HEADING: Record<Exclude<Stage, "generating">, Bi> = {
   profile_name: { zh: "先认识一下你。", en: "Let's start with you." },
-  profile_role: { zh: "你现在做什么工作？", en: "What do you do now?" },
-  profile_years: { zh: "你在现在的方向上积累多久了？", en: "How long have you been in this field?" },
-  profile_direction: { zh: "你现在的转型处在哪一步？", en: "Where are you in your transition?" },
+  profile_role: { zh: "再多了解一点。", en: "A little more about you." },
+  profile_years: { zh: "你的经验积累。", en: "Your experience so far." },
+  profile_direction: { zh: "你想往哪走？", en: "Where do you want to go?" },
   questions: { zh: "我想先看看你在职场里的第一反应。", en: "Let's start with your first reaction at work." },
   pain: { zh: "现在最卡你的是什么？", en: "What's blocking you most right now?" },
   interests: { zh: "你最想做哪 3 件事？", en: "Which 3 things would you most want to do?" },
@@ -99,12 +99,29 @@ const HEADING: Record<Exclude<Stage, "generating">, Bi> = {
   jd: { zh: "贴一段真实 JD，我来校准差距。", en: "Paste a real JD and I'll calibrate the gap." },
 };
 
-const PROFILE_HINTS = {
+const PROFILE_QUESTIONS = {
   name: { zh: "我该怎么称呼你？", en: "What should I call you?" },
-  role: { zh: "写你现在的岗位或主要工作就好。", en: "Your current role or main work is enough." },
+  role: { zh: "你现在做什么工作？", en: "What do you do now?" },
+  years: { zh: "你在现在的方向上积累多久了？", en: "How long have you been in this field?" },
+  direction: { zh: "你现在的转型处在哪一步？", en: "Where are you in your transition?" },
+} satisfies Record<string, Bi>;
+
+const PROFILE_HINTS = {
+  name: { zh: "一个昵称就好，只会出现在你的报告里。", en: "A nickname is enough—it only appears in your report." },
+  role: { zh: "写你现在的岗位或主要工作就好，例如运营专员、销售经理。", en: "Your current role or main work is enough, e.g. operations specialist or sales manager." },
   years: { zh: "只用于报告里的「当前状态评估」。", en: "Only used for the current-state assessment in your report." },
   direction: { zh: "选 A 或 B，会决定后面的题目路径。", en: "Choose A or B—it decides the rest of your path." },
 } satisfies Record<string, Bi>;
+
+/** 与题干明确区分的提示行：浅灰小字 + 图标 + 「提示：」 */
+function Hint({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-1 text-[10px] leading-relaxed text-muted-foreground/80">
+      <span aria-hidden className="mt-[1px] shrink-0 text-[9px]">💡</span>
+      <span>{children}</span>
+    </p>
+  );
+}
 
 const YEAR_OPTIONS: { value: string; label: Bi }[] = [
   { value: "0 到 1 年", label: { zh: "0 到 1 年", en: "0–1 year" } },
@@ -185,7 +202,8 @@ function ExploreInner() {
     const stored = getStoredUser();
     const type = (stored?.type || searchParams.get("type") || "A") as PathType;
     return {
-      name: stored?.name || searchParams.get("name") || "",
+      // 昵称不读取历史草稿/URL 参数，避免旧值（如「123」）进入输入框
+      name: "",
       currentRole: stored?.currentRole || searchParams.get("role") || "",
       years: stored?.years || searchParams.get("years") || "",
       target: stored?.target || searchParams.get("target") || "",
@@ -709,12 +727,10 @@ function ExploreInner() {
               {/* 建档：昵称 */}
               {stage === "profile_name" && (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.name)}</p>
-                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                    {isEn
-                      ? "A nickname is enough. It only appears in your report."
-                      : "一个昵称就好，只会出现在你的报告里。"}
-                  </p>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.name)}</p>
+                  <div className="mt-2">
+                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.name)}</Hint>
+                  </div>
                   <div className="mt-4 flex justify-end">
                     <button
                       onClick={goNextProfile}
@@ -730,12 +746,10 @@ function ExploreInner() {
               {/* 建档：当前岗位 */}
               {stage === "profile_role" && (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.role)}</p>
-                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                    {isEn
-                      ? "For example: operations specialist, sales manager, frontend engineer."
-                      : "例如：运营专员、销售经理、前端工程师。"}
-                  </p>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.role)}</p>
+                  <div className="mt-2">
+                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.role)}</Hint>
+                  </div>
                   <div className="mt-4 flex justify-between">
                     <button
                       onClick={goBackProfile}
@@ -757,7 +771,10 @@ function ExploreInner() {
               {/* 建档：年限 */}
               {stage === "profile_years" && (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.years)}</p>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.years)}</p>
+                  <div className="mt-2">
+                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.years)}</Hint>
+                  </div>
                   <div className="mt-3 space-y-0.5">
                     {YEAR_OPTIONS.map((opt, idx) => {
                       const active = basics.years === opt.value;
@@ -802,7 +819,10 @@ function ExploreInner() {
               {/* 建档：转型方向 */}
               {stage === "profile_direction" && (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.direction)}</p>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.direction)}</p>
+                  <div className="mt-2">
+                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.direction)}</Hint>
+                  </div>
                   <div className="mt-3 space-y-1.5">
                     {DIRECTION_OPTIONS.map((opt) => {
                       const active = basics.type === opt.value;
@@ -869,8 +889,8 @@ function ExploreInner() {
                       optionRow(opt.key, L(opt.label), pendingOption === opt.key, () => setPendingOption(opt.key), idx)
                     )}
                   </div>
-                  <div className="mt-4 flex items-center justify-between">
-                    <span className="text-[11px] text-muted-foreground">{L(currentQuestion.hint)}</span>
+                  <div className="mt-4 flex items-center justify-between gap-3">
+                    <Hint>{isEn ? "Tip: " : "提示："}{L(currentQuestion.hint)}</Hint>
                     <button
                       onClick={confirmAnswer}
                       disabled={!pendingOption}
@@ -886,7 +906,7 @@ function ExploreInner() {
               {stage === "pain" && (
                 <>
                   <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.pain.title)}</p>
-                  <p className="mb-3 text-[11px] text-muted-foreground">{L(FLOW.pain.hint)}</p>
+                  <div className="mb-3"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.pain.hint)}</Hint></div>
                   <div className="space-y-0.5">
                     {PAIN_POINTS.map((p, idx) => {
                       const active = painPoints.includes(p.id);
@@ -929,7 +949,7 @@ function ExploreInner() {
               {stage === "interests" && (
                 <>
                   <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.interests.title)}</p>
-                  <p className="mb-3 text-[11px] text-muted-foreground">{L(FLOW.interests.hint)}</p>
+                  <div className="mb-3"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.interests.hint)}</Hint></div>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                     {INTEREST_CARDS.map((card) => {
                       const active = interestCards.includes(card.id);
@@ -970,7 +990,7 @@ function ExploreInner() {
               {stage === "starting" && (
                 <>
                   <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.starting.title)}</p>
-                  <p className="mb-3 text-[11px] text-muted-foreground">{L(FLOW.starting.hint)}</p>
+                  <div className="mb-3"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.starting.hint)}</Hint></div>
                   <div className="space-y-0.5">
                     {STARTING_POINTS.map((p, idx) => {
                       const active = pendingStarting === p.id;
@@ -1014,7 +1034,7 @@ function ExploreInner() {
               {stage === "open" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(FLOW.open.intro)}</p>
-                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{L(FLOW.open.hint)}</p>
+                  <div className="mt-2"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.open.hint)}</Hint></div>
                   <div className="mt-4 flex justify-end">
                     <button
                       onClick={() => setStage("resume")}
@@ -1084,7 +1104,7 @@ function ExploreInner() {
               {stage === "jd" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(FLOW.jd.title)}</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{L(FLOW.jd.hint)}</p>
+                  <div className="mt-1"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.jd.hint)}</Hint></div>
                   <textarea
                     rows={5}
                     value={input}

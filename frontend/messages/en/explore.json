@@ -27,7 +27,7 @@
     "send": "Send"
   },
   "disclosure": {
-    "ai": "This diagnosis is AI-generated and for reference only. It is not career, legal, psychological or financial advice."
+    "ai": "For reference only. Not career, legal, psychological, or financial advice."
   },
   "resume": {
     "hint": "Upload your resume (PDF / Word / TXT). Xiaobei will compare it with the skill gaps item by item. You can skip if it's not convenient now.",

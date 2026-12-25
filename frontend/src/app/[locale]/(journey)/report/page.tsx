@@ -100,6 +100,7 @@ function parseParams(searchParams: URLSearchParams): UserProfileInput {
   let storedPersonality = "";
   let storedSkills = "";
   let storedInterests = "";
+  let storedCoachNote = "";
   try {
     const u = getStoredUser();
     if (u) {
@@ -111,6 +112,7 @@ function parseParams(searchParams: URLSearchParams): UserProfileInput {
       storedPersonality = (u.personality as string) || "";
       storedSkills = (u.skills as string) || "";
       storedInterests = (u.interests as string) || "";
+      storedCoachNote = (u.coachNote as string) || "";
       storedResumePath = (u.resumeStoragePath as string) || undefined;
       storedResumeText = (u.resumeText as string) || undefined;
       storedJdText = (u.jdText as string) || undefined;
@@ -132,7 +134,11 @@ function parseParams(searchParams: URLSearchParams): UserProfileInput {
     interests: storedInterests || searchParams.get("interests") || "",
     targetRole: storedTarget || searchParams.get("target") || undefined,
     personality: storedPersonality || searchParams.get("personality") || undefined,
-    coachNote: searchParams.get("note") || undefined,
+    coachNote:
+      storedCoachNote ||
+      searchParams.get("note") ||
+      exploreDetail?.openAnswer ||
+      undefined,
     archetype: searchParams.get("archetype") || undefined,
     resume: storedResumePath || searchParams.get("resume") || undefined,
     resumeText: storedResumeText,

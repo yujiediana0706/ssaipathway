@@ -38,7 +38,7 @@ async function fetchResumeContent(storagePath: string): Promise<string | null> {
         const result = await extractText(uint8, { mergePages: true });
         const text = result.text || "";
         console.info("[Resume] PDF parsed, text length:", text.length);
-        return text.slice(0, 3000) || null;
+        return text.slice(0, 12000) || null;
       } catch (err) {
         console.warn("[Resume] PDF parse failed:", err);
         return null;
@@ -60,7 +60,7 @@ async function fetchResumeContent(storagePath: string): Promise<string | null> {
     // .doc (旧格式): 尝试读取为文本
     if (ext === "doc") {
       const text = buffer.toString("utf-8").replace(/[^\x20-\x7E\u4e00-\u9fff\u3000-\u303f\uff00-\uffef\n\r]/g, " ").replace(/\s+/g, " ").trim();
-      return text.slice(0, 2000) || `[Word简历，文件名: ${storagePath}]`;
+      return text.slice(0, 12000) || `[Word简历，文件名: ${storagePath}]`;
     }
 
     // 兜底

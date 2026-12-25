@@ -13,17 +13,17 @@ async function extractResumeText(buffer: Buffer, fileName: string, contentType: 
   const ext = fileName.split(".").pop()?.toLowerCase() || "";
   try {
     if (ext === "txt" || contentType.startsWith("text/")) {
-      return buffer.toString("utf-8").slice(0, 8000) || null;
+      return buffer.toString("utf-8").slice(0, 12000) || null;
     }
     if (ext === "pdf" || contentType.includes("pdf")) {
       const { extractText } = await import("unpdf");
       const result = await extractText(new Uint8Array(buffer), { mergePages: true });
-      return result.text?.slice(0, 8000) || null;
+      return result.text?.slice(0, 12000) || null;
     }
     if (ext === "docx" || contentType.includes("wordprocessingml")) {
       const mammoth = await import("mammoth");
       const r = await mammoth.extractRawText({ buffer });
-      return r.value.slice(0, 8000) || null;
+      return r.value.slice(0, 12000) || null;
     }
     if (ext === "doc") {
       const text = buffer
@@ -31,7 +31,7 @@ async function extractResumeText(buffer: Buffer, fileName: string, contentType: 
         .replace(/[^\x20-\x7E\u4e00-\u9fff\u3000-\u303f\uff00-\uffef\n\r]/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      return text.slice(0, 8000) || null;
+      return text.slice(0, 12000) || null;
     }
     return null;
   } catch (err) {

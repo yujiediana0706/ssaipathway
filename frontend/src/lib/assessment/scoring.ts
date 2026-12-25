@@ -193,25 +193,67 @@ function buildTypeBDirections(target: string): DirectionSuggestion[] {
   const type = matchTargetInterestType(target);
   const label = INTEREST_TYPE_LABELS[type];
   const lib = DIRECTION_LIBRARY[type] ?? [];
+  const best = matchTargetLibraryItem(lib, target);
   const primary: DirectionSuggestion = {
     key: "user_target",
     title: { zh: target, en: target },
     description: {
-      zh: `你指定的目标方向。先按「${label.zh}」类岗位的能力模型准备，再用真实 JD 校准差距。`,
-      en: `Your chosen target. Prepare against the ${label.en} capability model first, then calibrate the gap with a real JD.`,
+      zh: `你指定的目标方向。先按「${best?.title.zh ?? label.zh}」的能力模型准备，再用真实 JD 校准差距。`,
+      en: `Your chosen target. Prepare against the ${best?.title.en ?? label.en} capability model first, then calibrate the gap with a real JD.`,
     },
     interestType: type,
     interestLabel: label,
-    skills: lib[0]?.skills ?? [],
+    skills: best?.skills ?? [],
     priority: "primary",
   };
 
-  const references = lib
-    .filter((d) => d.title.zh !== target && !target.includes(d.title.zh))
-    .slice(0, 2)
-    .map((d) => ({ ...d, priority: "reference" as const }));
+  // B 模式只给目标岗位本身，避免把同兴趣类型下不相关的岗位带进报告。
+  return [primary];
+}
 
-  return [primary, ...references];
+/** 在兴趣类型的方向库里，挑出与目标岗位最接近的能力模型 */
+function matchTargetLibraryItem(
+  lib: DirectionSuggestion[],
+  target: string
+): DirectionSuggestion | undefined {
+  if (lib.length === 0) return undefined;
+  const text = (target || "").toLowerCase();
+
+  const hints: Record<string, string[]> = {
+    customer_success: ["客户成功", "客户运营", "续费", "csm", "customer success"],
+    learning_designer: ["培训", "学习设计", "课程", "讲师", "教研", "teacher", "training", "learning"],
+    product_manager: ["产品经理", "product manager"],
+    project_ops_manager: ["项目经理", "运营经理", "project manager"],
+    ux_researcher: ["用户研究", "用研", "researcher"],
+    data_analyst: ["数据分析", "analyst", "data"],
+    ux_designer: ["体验设计", "交互设计", "ux", "designer"],
+    design_strategist: ["设计策略", "design strateg"],
+    ops_process_manager: ["流程", "运营流程", "process"],
+    pmo: ["pmo", "项目管控"],
+    software_engineer: ["软件工程师", "开发工程师", "software engineer"],
+    support_engineer: ["技术支持", "support engineer"],
+  };
+
+  let best = lib[0];
+  let bestScore = -1;
+  for (const item of lib) {
+    let score = 0;
+    const titleZh = item.title.zh.toLowerCase();
+    const titleEn = item.title.en.toLowerCase();
+    if (text.includes(titleZh) || text.includes(titleEn)) score += 10;
+    if (titleZh.includes(text) || titleEn.includes(text)) score += 8;
+    for (const token of `${titleZh} ${titleEn}`.split(/[\s/、]+/)) {
+      if (token.length >= 2 && text.includes(token)) score += 4;
+    }
+    for (const hint of hints[item.key] ?? []) {
+      if (text.includes(hint.toLowerCase())) score += 6;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best;
 }
 
 function computeFeasibility(stars: Record<StarKey, number>): FeasibilityKey {
