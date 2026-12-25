@@ -43,10 +43,20 @@ export interface AssessmentAnswer {
   style: WorkStyleKey;
 }
 
+export interface StarLevelTitles {
+  low: Bi;
+  mid: Bi;
+  high: Bi;
+}
+
 export interface StarMeta {
   key: StarKey;
   name: Bi;
   trait: Bi;
+  /** 一句话小注 */
+  note: Bi;
+  /** 1-2 星 / 3 星 / 4-5 星 的分级称号 */
+  titles: StarLevelTitles;
   bright: Bi;
   dim: Bi;
   emoji: string;
@@ -75,6 +85,8 @@ export interface AssessmentResult {
   typeKey: string;
   typeName: Bi;
   typeTagline: Bi;
+  /** B 路径的目标岗位（目的地星） */
+  target?: string;
   styleCounts: Record<WorkStyleKey, number>;
   workStyle: WorkStyleKey;
   interestCards: string[];

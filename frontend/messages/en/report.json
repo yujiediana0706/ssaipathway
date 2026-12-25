@@ -1,10 +1,10 @@
 {
   "aiBanner": "AI-generated · For reference only. May be inaccurate. Not career, legal, psychological or financial advice.",
   "header": {
-    "reportLabel": "Diagnostic Report",
+    "reportLabel": "YOUR TRANSITION STAR MAP",
     "offlineBadge": "Offline mode",
-    "titleWithName": "{name}'s Transition Diagnostic Report",
-    "title": "Transition Diagnostic Report",
+    "titleWithName": "{name}'s Transition Star Map",
+    "title": "Your Transition Star Map",
     "generatedAt": "Report generated: {date}"
   },
   "loading": {

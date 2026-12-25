@@ -14,8 +14,14 @@ export const STARS: Record<string, StarMeta> = {
   vision: {
     key: "vision",
     emoji: "🔭",
-    name: { zh: "远见", en: "Vision" },
+    name: { zh: "规划力", en: "Planning" },
     trait: { zh: "提前规划", en: "Forward planning" },
+    note: { zh: "想得清方向，会提前安排下一步", en: "Seeing the direction and planning the next step" },
+    titles: {
+      low: { zh: "走一步看一步", en: "Wait-and-see" },
+      mid: { zh: "心里有数", en: "Has a plan" },
+      high: { zh: "长线棋手", en: "Long-game strategist" },
+    },
     bright: {
       zh: "你习惯先画地图再出发，心里常有备选方案。",
       en: "You map the route before you leave, and usually keep a backup plan.",
@@ -28,8 +34,14 @@ export const STARS: Record<string, StarMeta> = {
   navigation: {
     key: "navigation",
     emoji: "🧭",
-    name: { zh: "掌舵", en: "Initiative" },
+    name: { zh: "执行力", en: "Execution" },
     trait: { zh: "自我驱动", en: "Self-drive" },
+    note: { zh: "说干就干，事情能做完", en: "Starting fast and actually finishing" },
+    titles: {
+      low: { zh: "先躺会儿再说", en: "Rest first" },
+      mid: { zh: "稳步推进", en: "Steady progress" },
+      high: { zh: "事不过夜型", en: "Next-day finisher" },
+    },
     bright: {
       zh: "你想好之后真的会动手，哪怕只迈一小步。",
       en: "Once you decide, you actually move—even if it's just a small first step.",
@@ -42,8 +54,14 @@ export const STARS: Record<string, StarMeta> = {
   curiosity: {
     key: "curiosity",
     emoji: "✨",
-    name: { zh: "好奇", en: "Curiosity" },
+    name: { zh: "尝鲜力", en: "Novelty" },
     trait: { zh: "乐于探索", en: "Exploration" },
+    note: { zh: "愿意尝试新东西、新领域", en: "Willing to try new things and fields" },
+    titles: {
+      low: { zh: "稳字当头", en: "Play it safe" },
+      mid: { zh: "愿意试试", en: "Willing to try" },
+      high: { zh: "尝鲜先锋", en: "Novelty pioneer" },
+    },
     bright: {
       zh: "你对没见过的行业有天然的好奇，愿意去试。",
       en: "You're naturally curious about unfamiliar industries and willing to try.",
@@ -56,8 +74,14 @@ export const STARS: Record<string, StarMeta> = {
   confidence: {
     key: "confidence",
     emoji: "🔥",
-    name: { zh: "底气", en: "Confidence" },
+    name: { zh: "自信力", en: "Confidence" },
     trait: { zh: "敢于尝试", en: "Willingness to try" },
+    note: { zh: "敢接没做过的事，不被「不够格」拦住", en: "Taking on unfamiliar work without feeling underqualified" },
+    titles: {
+      low: { zh: "总觉得自己不够格", en: "Not qualified enough" },
+      mid: { zh: "敢试，偶尔打鼓", en: "Tries with some jitters" },
+      high: { zh: "底气满格", en: "Full confidence" },
+    },
     bright: {
       zh: "你相信自己能边做边补，不太被「不够格」拦住。",
       en: "You believe you can learn on the job and aren't stopped by feeling underqualified.",
@@ -70,8 +94,14 @@ export const STARS: Record<string, StarMeta> = {
   network: {
     key: "network",
     emoji: "🫂",
-    name: { zh: "同行", en: "Network" },
+    name: { zh: "协作力", en: "Collaboration" },
     trait: { zh: "善用人脉", en: "Using your network" },
+    note: { zh: "能和人配合，身边有人可聊", en: "Working with others and having people to talk to" },
+    titles: {
+      low: { zh: "独行侠", en: "Lone wolf" },
+      mid: { zh: "靠谱搭子", en: "Reliable partner" },
+      high: { zh: "团队人形胶水", en: "Team glue" },
+    },
     bright: {
       zh: "你身边有能聊转型的人，不是一个人在想。",
       en: "You have people to talk to about your transition—you're not figuring it out alone.",
@@ -84,7 +114,7 @@ export const STARS: Record<string, StarMeta> = {
 };
 
 /* ───────────────────────────────────────────────
- *  2. 九道情境题（远见/掌舵/好奇/底气各 2 题，同行 1 题）
+ *  2. 九道情境题（规划力/执行力/尝鲜力/自信力各 2 题，协作力 1 题）
  *     选项 = 得分(1–5) + 风格标签
  * ─────────────────────────────────────────────── */
 
@@ -393,7 +423,7 @@ export const WORK_STYLES: Record<WorkStyleKey, WorkStyleMeta> = {
   collaboration: {
     key: "collaboration",
     name: { zh: "协作型", en: "Collaborative" },
-    nickname: { zh: "团队端水大师", en: "The team balancer" },
+    nickname: { zh: "团队共识推手", en: "The team's consensus driver" },
     desc: { zh: "习惯拉上别人一起想，靠共识推进", en: "You bring others in and move through consensus" },
     strengths: [
       { zh: "沟通协调", en: "Communication" },
@@ -434,65 +464,78 @@ export const WORK_STYLE_ORDER: WorkStyleKey[] = [
 ];
 
 /* ───────────────────────────────────────────────
- *  7. 十种类型（取排名前两颗星，按固定顺序组成键）
+ *  7. 十二种星格（先判两种特殊，再取排名前两颗星）
  * ─────────────────────────────────────────────── */
 
 export interface StarType {
   key: string;
   name: Bi;
   tagline: Bi;
+  special?: boolean;
 }
 
 export const STAR_TYPES: Record<string, StarType> = {
   "01": {
     key: "01",
-    name: { zh: "稳稳北极星", en: "Steady North Star" },
-    tagline: { zh: "地图在手，方向盘也在手", en: "Map in hand, steering wheel in hand" },
+    name: { zh: "靠谱操盘手", en: "Reliable Operator" },
+    tagline: { zh: "想得清，也做得出来", en: "Sees the plan and makes it happen" },
   },
   "02": {
     key: "02",
-    name: { zh: "星图收藏家", en: "Star Map Collector" },
-    tagline: { zh: "收藏夹里全是方向，一个还没点开", en: "A folder full of directions, none opened yet" },
+    name: { zh: "风口观察员", en: "Trend Watcher" },
+    tagline: { zh: "对新趋势敏感，总能看到下一步", en: "Sensitive to new trends and always spotting the next step" },
   },
   "03": {
     key: "03",
-    name: { zh: "整装待发星", en: "Ready-to-Launch Star" },
-    tagline: { zh: "跑道铺好了，就差松开刹车", en: "The runway is ready—just release the brake" },
+    name: { zh: "胸有成竹派", en: "Confident Planner" },
+    tagline: { zh: "路线想好了，也相信自己走得通", en: "The route is planned, and you believe you can walk it" },
   },
   "04": {
     key: "04",
-    name: { zh: "一起规划星", en: "Co-Planner Star" },
-    tagline: { zh: "计划先拉个群，大家一起想", en: "Start a group chat and plan together" },
+    name: { zh: "会议室调停人", en: "Meeting Room Mediator" },
+    tagline: { zh: "能把不同意见接到同一个方向", en: "Bringing different opinions into one direction" },
   },
   "12": {
     key: "12",
-    name: { zh: "探路小彗星", en: "Trailblazing Comet" },
+    name: { zh: "开路先锋", en: "Pathfinder" },
     tagline: { zh: "没有路？那我先踩出一条", en: "No path? I'll make one" },
   },
   "13": {
     key: "13",
-    name: { zh: "说干就干流星", en: "Just-Do-It Meteor" },
-    tagline: { zh: "别问了，我先开始了", en: "Don't ask—I've already started" },
+    name: { zh: "行动卷王", en: "Action Machine" },
+    tagline: { zh: "说干就干，不等准备好", en: "Start now, no waiting to be ready" },
   },
   "14": {
     key: "14",
-    name: { zh: "结伴双子星", en: "Companion Twin Star" },
-    tagline: { zh: "有人陪，我能冲到终点", en: "With company, I can go the distance" },
+    name: { zh: "跨部门推土机", en: "Cross-Team Bulldozer" },
+    tagline: { zh: "拉上大家一起，把事推到落地", en: "Bring everyone along and push it to launch" },
   },
   "23": {
     key: "23",
-    name: { zh: "爱尝鲜新星", en: "Novelty Nova" },
+    name: { zh: "试试再说派", en: "Try-First Type" },
     tagline: { zh: "新东西？先试试再说", en: "Something new? Let me try it first" },
   },
   "24": {
     key: "24",
-    name: { zh: "爱聊天的银河星", en: "Chatty Galaxy Star" },
-    tagline: { zh: "聊着聊着，路就出来了", en: "The path appears as we talk" },
+    name: { zh: "点子合伙人", en: "Idea Partner" },
+    tagline: { zh: "爱找新玩法，也爱拉人一起玩", en: "Loves new ways of doing things—and bringing people along" },
   },
   "34": {
     key: "34",
-    name: { zh: "暖场发光星", en: "Warm-Up Glow Star" },
+    name: { zh: "办公室小太阳", en: "Office Sunshine" },
     tagline: { zh: "我一出场，大家都放松了", en: "When I show up, everyone relaxes" },
+  },
+  penta: {
+    key: "penta",
+    name: { zh: "五边形战士", en: "Pentagon All-Rounder" },
+    tagline: { zh: "五颗星都亮，罕见款", en: "All five stars shine—a rare find" },
+    special: true,
+  },
+  slow: {
+    key: "slow",
+    name: { zh: "慢热潜力股", en: "Slow-Burn Potential" },
+    tagline: { zh: "还在蓄力，哪颗星都有潜力亮", en: "Still charging—every star has potential" },
+    special: true,
   },
 };
 

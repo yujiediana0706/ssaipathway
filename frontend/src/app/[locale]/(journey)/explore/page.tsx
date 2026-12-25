@@ -31,14 +31,20 @@ import type {
 } from "@/lib/assessment/types";
 
 /* ───────────────────────────────────────────────
- *  15 屏职业测评
- *  A 探索型：基本信息 → 方向 → 9 情境题 → 卡点 → 兴趣卡片 → 起点 → 开放题 → 简历 → 报告
- *  B 目标型：基本信息 → 方向 → 目标岗位 → 9 情境题 → 卡点 → 起点 → 开放题 → 简历 → JD → 报告
- *  基本信息与方向在 onboarding 完成，本页从情境题开始。
+ *  知途星图 · 连续测评
+ *  建档（4 屏，同一张卡片）→ 9 道情境题 → 卡点 → 兴趣（A）→ 起点 → 开放题
+ *  → 简历 → JD（B）→ 报告
+ *  建档与问卷不再分成两个页面，统一在同一卡片内推进。
  * ─────────────────────────────────────────────── */
 
+type ProfileStage =
+  | "profile_name"
+  | "profile_role"
+  | "profile_years"
+  | "profile_direction";
+
 type Stage =
-  | "welcome"
+  | ProfileStage
   | "questions"
   | "pain"
   | "interests"
@@ -65,17 +71,25 @@ interface Basics {
 
 const TOTAL_QUESTIONS = QUESTIONS.length;
 
-const PART: Record<Exclude<Stage, "welcome" | "generating">, { index: number; label: Bi }> = {
-  questions: { index: 1, label: { zh: "情境题", en: "Scenarios" } },
-  pain: { index: 2, label: { zh: "当下的卡点", en: "Current blockers" } },
-  interests: { index: 3, label: { zh: "兴趣线索", en: "Interest signals" } },
-  starting: { index: 4, label: { zh: "你的起点", en: "Your starting point" } },
-  open: { index: 5, label: { zh: "最后一句", en: "One last line" } },
-  resume: { index: 6, label: { zh: "简历", en: "Resume" } },
-  jd: { index: 7, label: { zh: "目标岗位", en: "Target role" } },
+const PART: Record<Exclude<Stage, "generating">, { index: number; label: Bi }> = {
+  profile_name: { index: 1, label: { zh: "基础档案", en: "Profile" } },
+  profile_role: { index: 1, label: { zh: "基础档案", en: "Profile" } },
+  profile_years: { index: 1, label: { zh: "基础档案", en: "Profile" } },
+  profile_direction: { index: 1, label: { zh: "基础档案", en: "Profile" } },
+  questions: { index: 2, label: { zh: "情境题", en: "Scenarios" } },
+  pain: { index: 3, label: { zh: "当下的卡点", en: "Current blockers" } },
+  interests: { index: 4, label: { zh: "兴趣线索", en: "Interest signals" } },
+  starting: { index: 5, label: { zh: "你的起点", en: "Your starting point" } },
+  open: { index: 6, label: { zh: "最后一句", en: "One last line" } },
+  resume: { index: 7, label: { zh: "简历", en: "Resume" } },
+  jd: { index: 8, label: { zh: "目标岗位", en: "Target role" } },
 };
 
-const HEADING: Record<Exclude<Stage, "welcome" | "generating">, Bi> = {
+const HEADING: Record<Exclude<Stage, "generating">, Bi> = {
+  profile_name: { zh: "先认识一下你。", en: "Let's start with you." },
+  profile_role: { zh: "你现在做什么工作？", en: "What do you do now?" },
+  profile_years: { zh: "你在现在的方向上积累多久了？", en: "How long have you been in this field?" },
+  profile_direction: { zh: "你现在的转型处在哪一步？", en: "Where are you in your transition?" },
   questions: { zh: "我想先看看你在职场里的第一反应。", en: "Let's start with your first reaction at work." },
   pain: { zh: "现在最卡你的是什么？", en: "What's blocking you most right now?" },
   interests: { zh: "你最想做哪 3 件事？", en: "Which 3 things would you most want to do?" },
@@ -84,6 +98,37 @@ const HEADING: Record<Exclude<Stage, "welcome" | "generating">, Bi> = {
   resume: { zh: "要不要让我看看你的简历？", en: "Shall I take a look at your resume?" },
   jd: { zh: "贴一段真实 JD，我来校准差距。", en: "Paste a real JD and I'll calibrate the gap." },
 };
+
+const PROFILE_HINTS = {
+  name: { zh: "我该怎么称呼你？", en: "What should I call you?" },
+  role: { zh: "写你现在的岗位或主要工作就好。", en: "Your current role or main work is enough." },
+  years: { zh: "只用于报告里的「当前状态评估」。", en: "Only used for the current-state assessment in your report." },
+  direction: { zh: "选 A 或 B，会决定后面的题目路径。", en: "Choose A or B—it decides the rest of your path." },
+} satisfies Record<string, Bi>;
+
+const YEAR_OPTIONS: { value: string; label: Bi }[] = [
+  { value: "0 到 1 年", label: { zh: "0 到 1 年", en: "0–1 year" } },
+  { value: "2 到 4 年", label: { zh: "2 到 4 年", en: "2–4 years" } },
+  { value: "5 到 8 年", label: { zh: "5 到 8 年", en: "5–8 years" } },
+  { value: "8 年以上", label: { zh: "8 年以上", en: "8+ years" } },
+];
+
+const DIRECTION_OPTIONS: {
+  value: PathType;
+  title: Bi;
+  desc: Bi;
+}[] = [
+  {
+    value: "A",
+    title: { zh: "还在探索，没有明确方向", en: "Still exploring, no clear direction yet" },
+    desc: { zh: "我会先帮你看清兴趣和可走的方向。", en: "I'll help you map your interests and possible directions first." },
+  },
+  {
+    value: "B",
+    title: { zh: "已有目标方向", en: "I already have a target direction" },
+    desc: { zh: "我会围绕目标岗位做匹配和差距分析。", en: "I'll focus on fit and gaps for your target role." },
+  },
+];
 
 async function uploadResumeFile(
   file: File
@@ -136,7 +181,7 @@ function ExploreInner() {
   const isEn = locale === "en";
   const L = (text: Bi) => (isEn ? text.en : text.zh);
 
-  const [basics] = useState<Basics>(() => {
+  const [basics, setBasics] = useState<Basics>(() => {
     const stored = getStoredUser();
     const type = (stored?.type || searchParams.get("type") || "A") as PathType;
     return {
@@ -149,7 +194,8 @@ function ExploreInner() {
   });
   const path: PathType = basics.type;
 
-  const [stage, setStage] = useState<Stage>("welcome");
+  const [stage, setStage] = useState<Stage>("profile_name");
+  const [profileError, setProfileError] = useState("");
   const [questionIndex, setQuestionIndex] = useState(0);
   const [pendingOption, setPendingOption] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, AssessmentAnswer>>({});
@@ -178,13 +224,26 @@ function ExploreInner() {
     });
 
   useEffect(() => {
-    if (stage === "welcome" || stage === "generating") return;
+    track(EVENTS.quizStart, { surface: "explore" });
+  }, []);
+
+  useEffect(() => {
+    if (stage === "profile_name" || stage === "generating") return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
+  }, [stage]);
+
+  /* 进入不同阶段时，把输入框切到对应内容 */
+  useEffect(() => {
+    if (stage === "profile_name") setInput(basics.name);
+    else if (stage === "profile_role") setInput(basics.currentRole);
+    else if (stage === "profile_direction") setInput(basics.target);
+    else if (stage === "open" || stage === "jd") setInput("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
   /* 切题时回到卡片顶部 */
@@ -196,7 +255,10 @@ function ExploreInner() {
   const currentOption = currentQuestion?.options.find((o) => o.key === pendingOption);
 
   const goBackQuestion = () => {
-    if (questionIndex === 0) return;
+    if (questionIndex === 0) {
+      setStage("profile_direction");
+      return;
+    }
     const prev = questionIndex - 1;
     setAnswers((old) => {
       const next = { ...old };
@@ -205,6 +267,129 @@ function ExploreInner() {
     });
     setQuestionIndex(prev);
     setPendingOption(null);
+  };
+
+  /* ─── 四步建档：与问卷共用同一张卡片 ─── */
+
+  const persistBasics = (next: Basics): StoredUser => {
+    const now = Date.now();
+    const prev = getStoredUser();
+    const base: StoredUser =
+      prev ?? {
+        name: "",
+        currentRole: "",
+        years: "",
+        skills: "",
+        interests: "",
+        target: "",
+        type: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+    const user: StoredUser = {
+      ...base,
+      name: next.name.trim(),
+      currentRole: next.currentRole.trim(),
+      years: next.years.trim(),
+      target: next.type === "B" ? next.target.trim() : "",
+      type: next.type,
+      updatedAt: now,
+      createdAt: base.createdAt || now,
+    };
+    storeUser(user);
+    return user;
+  };
+
+  const goNextProfile = () => {
+    const value = input.trim();
+
+    if (stage === "profile_name") {
+      if (!value) {
+        setProfileError(isEn ? "Tell me what to call you first." : "先告诉我怎么称呼你～");
+        return;
+      }
+      const next = { ...basics, name: value };
+      setBasics(next);
+      persistBasics(next);
+      setProfileError("");
+      setStage("profile_role");
+      return;
+    }
+
+    if (stage === "profile_role") {
+      if (!value) {
+        setProfileError(isEn ? "Your current role helps me read your experience." : "写一句你现在的岗位或主要工作就好。");
+        return;
+      }
+      const next = { ...basics, currentRole: value };
+      setBasics(next);
+      persistBasics(next);
+      setProfileError("");
+      setStage("profile_years");
+      return;
+    }
+
+    if (stage === "profile_years") {
+      if (!basics.years) {
+        setProfileError(isEn ? "Pick the range closest to your experience." : "选一个最接近你年限的区间。");
+        return;
+      }
+      setProfileError("");
+      setStage("profile_direction");
+      return;
+    }
+
+    if (stage === "profile_direction") {
+      if (basics.type === "B" && !value) {
+        setProfileError(isEn ? "Add your target role so I can calibrate the path." : "写一下你的目标岗位，我才能帮你校准路径。");
+        return;
+      }
+      const next = { ...basics, target: basics.type === "B" ? value : "" };
+      setBasics(next);
+      const user = persistBasics(next);
+      // 建档完成即落库，避免用户中途离开后丢失基础档案
+      void syncUserToSupabase(user)
+        .then((userId) => {
+          if (userId) console.info("[Pathway] Profile synced:", userId);
+        })
+        .catch((err) => console.warn("[Pathway] Profile sync failed:", err));
+      setProfileError("");
+      setStage("questions");
+    }
+  };
+
+  const goBackProfile = () => {
+    setProfileError("");
+    if (stage === "profile_role") setStage("profile_name");
+    else if (stage === "profile_years") setStage("profile_role");
+    else if (stage === "profile_direction") setStage("profile_years");
+  };
+
+  const chooseYear = (value: string) => {
+    setProfileError("");
+    setBasics((prev) => ({ ...prev, years: value }));
+  };
+
+  const chooseDirection = (type: PathType) => {
+    setProfileError("");
+    setBasics((prev) => ({ ...prev, type, target: type === "A" ? "" : prev.target }));
+    if (type === "A") setInput("");
+  };
+
+  const submitDock = () => {
+    if (stage === "profile_name" || stage === "profile_role") {
+      goNextProfile();
+      return;
+    }
+    if (stage === "open") {
+      if (!input.trim()) {
+        setStage("resume");
+        return;
+      }
+      setOpenAnswer(input.trim());
+      setInput("");
+      setStage("resume");
+    }
   };
 
   const confirmAnswer = () => {
@@ -373,26 +558,33 @@ function ExploreInner() {
 
   const hasInterests = path === "A";
   const hasJd = path === "B";
-  const totalScreens = TOTAL_QUESTIONS + 1 + (hasInterests ? 1 : 0) + 1 + 1 + 1 + (hasJd ? 1 : 0);
+  const totalScreens =
+    4 + TOTAL_QUESTIONS + 1 + (hasInterests ? 1 : 0) + 1 + 1 + 1 + (hasJd ? 1 : 0);
 
   const progressPct = useMemo(() => {
-    if (stage === "welcome") return 0;
     if (stage === "generating") return 100;
     let done = 0;
-    if (stage === "questions") done = questionIndex;
-    else if (stage === "pain") done = TOTAL_QUESTIONS;
-    else if (stage === "interests") done = TOTAL_QUESTIONS + 1;
-    else if (stage === "starting") done = TOTAL_QUESTIONS + 1 + (hasInterests ? 1 : 0);
-    else if (stage === "open") done = TOTAL_QUESTIONS + 2 + (hasInterests ? 1 : 0);
-    else if (stage === "resume") done = TOTAL_QUESTIONS + 3 + (hasInterests ? 1 : 0);
-    else if (stage === "jd") done = TOTAL_QUESTIONS + 4 + (hasInterests ? 1 : 0);
+    if (stage === "profile_role") done = 1;
+    else if (stage === "profile_years") done = 2;
+    else if (stage === "profile_direction") done = 3;
+    else if (stage === "questions") done = 4 + questionIndex;
+    else if (stage === "pain") done = 4 + TOTAL_QUESTIONS;
+    else if (stage === "interests") done = 4 + TOTAL_QUESTIONS + 1;
+    else if (stage === "starting") done = 4 + TOTAL_QUESTIONS + 1 + (hasInterests ? 1 : 0);
+    else if (stage === "open") done = 4 + TOTAL_QUESTIONS + 2 + (hasInterests ? 1 : 0);
+    else if (stage === "resume") done = 4 + TOTAL_QUESTIONS + 3 + (hasInterests ? 1 : 0);
+    else if (stage === "jd") done = 4 + TOTAL_QUESTIONS + 4 + (hasInterests ? 1 : 0);
     return Math.round(Math.min(1, done / totalScreens) * 100);
   }, [stage, questionIndex, hasInterests, totalScreens]);
 
-  const part = stage !== "welcome" && stage !== "generating" ? PART[stage] : null;
-  const heading = stage !== "welcome" && stage !== "generating" ? HEADING[stage] : null;
+  const part = stage !== "generating" ? PART[stage] : null;
+  const heading = stage !== "generating" ? HEADING[stage] : null;
 
   const pager = useMemo(() => {
+    if (stage === "profile_name") return "1 / 4";
+    if (stage === "profile_role") return "2 / 4";
+    if (stage === "profile_years") return "3 / 4";
+    if (stage === "profile_direction") return "4 / 4";
     if (stage === "questions") return `${questionIndex + 1} / ${TOTAL_QUESTIONS}`;
     if (stage === "pain") return "1 / 1";
     if (stage === "interests") return `${interestCards.length} / 3`;
@@ -447,7 +639,7 @@ function ExploreInner() {
             <button
               onClick={() => {
                 if (
-                  stage !== "welcome" &&
+                  stage !== "profile_name" &&
                   !window.confirm(
                     isEn
                       ? "Your answers won't be saved if you leave now. Leave anyway?"
@@ -456,7 +648,7 @@ function ExploreInner() {
                 ) {
                   return;
                 }
-                router.push("/onboarding");
+                router.push("/");
               }}
               className="text-xs text-muted-foreground hover:text-brand"
             >
@@ -482,42 +674,16 @@ function ExploreInner() {
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-sky-100 via-rose-50 to-indigo-100 shadow-inner">
               <span className="text-2xl">✦</span>
             </div>
-            {stage === "welcome" ? (
-              <>
-                <p className="mt-5 text-sm font-medium text-foreground">{t("chat.greeting", { name: basics.name.trim() || t("chat.greetingFallback") })}</p>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  {isEn ? "About 4 minutes. No right answers." : "大约 4 分钟，没有对错。"}
-                </p>
-                <button
-                  onClick={() => setStage("questions")}
-                  className="mt-6 rounded-full bg-brand px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-hover"
-                >
-                  {isEn ? "I'm ready" : "准备好了"}
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="mt-5 text-[11px] font-medium tracking-wide text-muted-foreground">
-                  {part ? `${isEn ? "PART" : "第"} ${part.index}${isEn ? " · " : " 部分 · "}${L(part.label)}` : ""}
-                </p>
-                <h1 className="mt-1 text-[17px] font-semibold leading-relaxed text-foreground">
-                  {heading ? L(heading) : ""}
-                </h1>
-              </>
-            )}
+            <p className="mt-5 text-[11px] font-medium tracking-wide text-muted-foreground">
+              {part ? `${isEn ? "PART" : "第"} ${part.index}${isEn ? " · " : " 部分 · "}${L(part.label)}` : ""}
+            </p>
+            <h1 className="mt-1 text-[17px] font-semibold leading-relaxed text-foreground">
+              {heading ? L(heading) : ""}
+            </h1>
           </div>
 
-          {/* 欢迎页结束 */}
-          {stage === "welcome" && (
-            <div className="mt-7 flex items-center justify-center gap-4 text-[11px] text-muted-foreground">
-              <span>🌱 {isEn ? "No right answers" : "没有对错"}</span>
-              <span>⏱ {isEn ? "~4 min" : "约 4 分钟"}</span>
-              <span>🔒 {isEn ? "Resume optional" : "简历可选"}</span>
-            </div>
-          )}
-
           {/* 题目卡片 */}
-          {stage !== "welcome" && stage !== "generating" && (
+          {stage !== "generating" && (
             <div className="mt-6 rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4">
               {/* 内部标题栏 */}
               <div className="mb-4 flex items-center justify-between text-[11px] text-muted-foreground">
@@ -529,8 +695,7 @@ function ExploreInner() {
                   {stage === "questions" && (
                     <button
                       onClick={goBackQuestion}
-                      disabled={questionIndex === 0}
-                      className="rounded px-1 text-sm leading-none text-muted-foreground transition-colors hover:text-brand disabled:opacity-30"
+                      className="rounded px-1 text-sm leading-none text-muted-foreground transition-colors hover:text-brand"
                       aria-label={isEn ? "Previous question" : "上一题"}
                     >
                       ‹
@@ -540,6 +705,160 @@ function ExploreInner() {
                   <span className="text-sm leading-none opacity-30">›</span>
                 </span>
               </div>
+
+              {/* 建档：昵称 */}
+              {stage === "profile_name" && (
+                <>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.name)}</p>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                    {isEn
+                      ? "A nickname is enough. It only appears in your report."
+                      : "一个昵称就好，只会出现在你的报告里。"}
+                  </p>
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      onClick={goNextProfile}
+                      disabled={!input.trim()}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Continue" : "继续"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 建档：当前岗位 */}
+              {stage === "profile_role" && (
+                <>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.role)}</p>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                    {isEn
+                      ? "For example: operations specialist, sales manager, frontend engineer."
+                      : "例如：运营专员、销售经理、前端工程师。"}
+                  </p>
+                  <div className="mt-4 flex justify-between">
+                    <button
+                      onClick={goBackProfile}
+                      className="text-xs text-muted-foreground hover:text-brand"
+                    >
+                      {isEn ? "Back" : "上一步"}
+                    </button>
+                    <button
+                      onClick={goNextProfile}
+                      disabled={!input.trim()}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Continue" : "继续"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 建档：年限 */}
+              {stage === "profile_years" && (
+                <>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.years)}</p>
+                  <div className="mt-3 space-y-0.5">
+                    {YEAR_OPTIONS.map((opt, idx) => {
+                      const active = basics.years === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          onClick={() => chooseYear(opt.value)}
+                          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                            active ? "bg-brand-light/70 text-brand" : "text-foreground hover:bg-black/[0.035]"
+                          }`}
+                        >
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                              active ? "bg-brand text-white" : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {String.fromCharCode(65 + idx)}
+                          </span>
+                          <span className="text-sm">{L(opt.label)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 flex justify-between">
+                    <button
+                      onClick={goBackProfile}
+                      className="text-xs text-muted-foreground hover:text-brand"
+                    >
+                      {isEn ? "Back" : "上一步"}
+                    </button>
+                    <button
+                      onClick={goNextProfile}
+                      disabled={!basics.years}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Continue" : "继续"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 建档：转型方向 */}
+              {stage === "profile_direction" && (
+                <>
+                  <p className="text-sm font-semibold text-foreground">{L(PROFILE_HINTS.direction)}</p>
+                  <div className="mt-3 space-y-1.5">
+                    {DIRECTION_OPTIONS.map((opt) => {
+                      const active = basics.type === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          onClick={() => chooseDirection(opt.value)}
+                          className={`w-full rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                            active
+                              ? "border-brand/30 bg-brand-light/70 text-brand"
+                              : "border-black/[0.05] bg-white text-foreground hover:border-black/10"
+                          }`}
+                        >
+                          <p className="text-sm font-medium">
+                            {opt.value}. {L(opt.title)}
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                            {L(opt.desc)}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {basics.type === "B" && (
+                    <input
+                      value={input}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        setProfileError("");
+                      }}
+                      placeholder={isEn ? "Target role, e.g. product manager" : "目标岗位，例如：产品经理"}
+                      className="mt-2 w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-brand"
+                    />
+                  )}
+                  <div className="mt-4 flex justify-between">
+                    <button
+                      onClick={goBackProfile}
+                      className="text-xs text-muted-foreground hover:text-brand"
+                    >
+                      {isEn ? "Back" : "上一步"}
+                    </button>
+                    <button
+                      onClick={goNextProfile}
+                      disabled={basics.type === "B" && !input.trim()}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                    >
+                      {isEn ? "Start" : "开始测评"} <span className="text-[10px]">↵</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* 建档提示 */}
+              {stage.startsWith("profile") && profileError && (
+                <p className="mt-3 text-[11px] text-amber-700">{profileError}</p>
+              )}
 
               {/* 情境题 */}
               {stage === "questions" && currentQuestion && (
@@ -792,8 +1111,8 @@ function ExploreInner() {
             </div>
           )}
 
-          {/* 底部输入 dock：开放题 */}
-          {stage === "open" && (
+          {/* 底部输入 dock：建档昵称/岗位、开放题 */}
+          {(stage === "profile_name" || stage === "profile_role" || stage === "open") && (
             <div className="mt-3 flex items-end gap-2 rounded-2xl border border-black/[0.07] bg-white p-2 focus-within:border-brand">
               {voiceSupported && (
                 <button
@@ -810,35 +1129,38 @@ function ExploreInner() {
               <textarea
                 rows={1}
                 value={input + (interim ? " " + interim : "")}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  if (stage.startsWith("profile")) setProfileError("");
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    if (!input.trim()) {
-                      setStage("resume");
-                      return;
-                    }
-                    setOpenAnswer(input.trim());
-                    setInput("");
-                    setStage("resume");
+                    submitDock();
                   }
                 }}
                 placeholder={
-                  listening ? t("input.placeholderListening") : t("input.placeholderOpen")
+                  listening
+                    ? t("input.placeholderListening")
+                    : stage === "profile_name"
+                    ? isEn
+                      ? "Your nickname"
+                      : "你的昵称"
+                    : stage === "profile_role"
+                    ? isEn
+                      ? "Your current role"
+                      : "你现在的岗位或主要工作"
+                    : t("input.placeholderOpen")
                 }
                 className="max-h-32 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground"
               />
               <button
-                onClick={() => {
-                  if (!input.trim()) {
-                    setStage("resume");
-                    return;
-                  }
-                  setOpenAnswer(input.trim());
-                  setInput("");
-                  setStage("resume");
-                }}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-sm text-white"
+                onClick={submitDock}
+                disabled={
+                  (stage === "profile_name" && !input.trim()) ||
+                  (stage === "profile_role" && !input.trim())
+                }
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-sm text-white disabled:opacity-30"
                 aria-label={isEn ? "Send" : "发送"}
               >
                 ↑

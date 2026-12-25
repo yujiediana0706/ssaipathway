@@ -11,6 +11,7 @@ import {
   TARGET_KEYWORD_RULES,
   WORK_STYLES,
   WORK_STYLE_ORDER,
+  type StarType,
 } from "./questionnaire";
 import {
   STAR_KEYS,
@@ -53,20 +54,54 @@ export function computeStars(answers: Record<string, AssessmentAnswer>): Record<
   return out;
 }
 
-/** 按级别从高到低排序；并列时按远见、掌舵、好奇、底气、同行的固定顺序 */
+/** 按级别从高到低排序；并列时按规划力、执行力、尝鲜力、自信力、协作力的固定顺序 */
 export function rankStars(stars: Record<StarKey, number>): StarKey[] {
   return [...STAR_KEYS].sort(
     (a, b) => stars[b] - stars[a] || STAR_KEYS.indexOf(a) - STAR_KEYS.indexOf(b)
   );
 }
 
-/** 取排名前两颗星，按固定顺序组成键（如掌舵+好奇 = 12） */
+export type StarLevelBand = "low" | "mid" | "high";
+
+/** 1-2 星为低档，3 星为中档，4-5 星为高档 */
+export function getStarBand(level: number): StarLevelBand {
+  if (level >= 4) return "high";
+  if (level === 3) return "mid";
+  return "low";
+}
+
+/** 某个维度在某个星级下的分级称号 */
+export function getStarTitle(star: StarKey, level: number) {
+  return STARS[star].titles[getStarBand(level)];
+}
+
+/** 取排名前两颗星，按固定顺序组成键（如执行力+尝鲜力 = 12） */
 export function computeTypeKey(ranking: StarKey[]): string {
   const idx = ranking
     .slice(0, 2)
     .map((k) => STAR_KEYS.indexOf(k))
     .sort((a, b) => a - b);
   return `${idx[0]}${idx[1]}`;
+}
+
+/**
+ * 星格判定：先看两种特殊情况，再取最亮两颗星的组合。
+ * 1. 五项均 >= 4 星 → 五边形战士
+ * 2. 五项最高分 <= 3 星 → 慢热潜力股
+ */
+export function resolveStarType(
+  stars: Record<StarKey, number>,
+  ranking: StarKey[]
+): { key: string; type: StarType } {
+  const values = STAR_KEYS.map((k) => stars[k]);
+  if (values.every((v) => v >= 4)) {
+    return { key: "penta", type: STAR_TYPES.penta };
+  }
+  if (Math.max(...values) <= 3) {
+    return { key: "slow", type: STAR_TYPES.slow };
+  }
+  const key = computeTypeKey(ranking);
+  return { key, type: STAR_TYPES[key] ?? STAR_TYPES["01"] };
 }
 
 export function computeWorkStyle(answers: Record<string, AssessmentAnswer>): {
@@ -190,8 +225,7 @@ function computeFeasibility(stars: Record<StarKey, number>): FeasibilityKey {
 export function computeAssessment(input: AssessmentInput): AssessmentResult {
   const stars = computeStars(input.answers);
   const ranking = rankStars(stars);
-  const typeKey = computeTypeKey(ranking);
-  const type = STAR_TYPES[typeKey] ?? STAR_TYPES["01"];
+  const { key: typeKey, type } = resolveStarType(stars, ranking);
   const { counts, workStyle } = computeWorkStyle(input.answers);
 
   const interestTypes =
@@ -215,6 +249,7 @@ export function computeAssessment(input: AssessmentInput): AssessmentResult {
     typeKey,
     typeName: type.name,
     typeTagline: type.tagline,
+    target: input.path === "B" ? input.target?.trim() || undefined : undefined,
     styleCounts: counts,
     workStyle,
     interestCards: input.interestCards,
@@ -239,7 +274,9 @@ const FEASIBILITY_ZH: Record<FeasibilityKey, string> = {
 };
 
 export function formatAssessmentForPrompt(a: AssessmentResult): string {
-  const starLine = STAR_KEYS.map((k) => `${STARS[k].name.zh} ${a.stars[k]}/5`).join("、");
+  const starLine = STAR_KEYS.map(
+    (k) => `${STARS[k].name.zh} ${a.stars[k]}/5（${getStarTitle(k, a.stars[k]).zh}）`
+  ).join("、");
   const rankLine = a.ranking.map((k) => STARS[k].name.zh).join(" > ");
   const styleLine = WORK_STYLE_ORDER.map(
     (k) => `${WORK_STYLES[k].name.zh} ${a.styleCounts[k]}/9`
@@ -271,8 +308,9 @@ export function formatAssessmentForPrompt(a: AssessmentResult): string {
     `- 测评路径：${a.path === "A" ? "A 探索型（没有明确方向）" : "B 目标型（已有目标岗位）"}`,
     `- 五颗星等级（1-5）：${starLine}`,
     `- 星序（高→低）：${rankLine}`,
-    `- 最亮星：${STARS[a.brightest].name.zh}；待点亮星：${STARS[a.toLight].name.zh}`,
-    `- 人格类型：${a.typeKey} ${a.typeName.zh}——${a.typeTagline.zh}`,
+    `- 最亮星：${STARS[a.brightest].name.zh}（${getStarTitle(a.brightest, a.stars[a.brightest]).zh}）；待点亮星：${STARS[a.toLight].name.zh}（${getStarTitle(a.toLight, a.stars[a.toLight]).zh}）`,
+    `- 星格（12 种）：${a.typeKey} ${a.typeName.zh}——${a.typeTagline.zh}`,
+    a.target ? `- 目的地星（B 路径目标岗位）：${a.target}` : "",
     `- 职场风格：${workStyle.name.zh}（${workStyle.nickname.zh}），九题选择分布：${styleLine}`,
     `- 兴趣线索：${interests || "未提供"}`,
     `- 用户所选卡点：${painLabels || "未选择"}${painAdvice ? `；对应建议：${painAdvice}` : ""}`,
