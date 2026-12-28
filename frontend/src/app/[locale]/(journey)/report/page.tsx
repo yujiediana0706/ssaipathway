@@ -13,11 +13,13 @@ import { authHeaders } from "@/lib/firebase";
 import { track } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
 import AssessmentCard from "@/components/AssessmentCard";
+import { SkeletonPanel } from "@/components/Skeleton";
 import type { AssessmentResult } from "@/lib/assessment/types";
 import { STARS, WORK_STYLES } from "@/lib/assessment/questionnaire";
 
 type Priority = "high" | "medium" | "low";
 type Feasibility = "high" | "medium" | "low";
+type ModuleKey = "overview" | "paths" | "skills" | "plan" | "risks";
 
 type TranslateFn = (key: string, values?: Record<string, string | number>) => string;
 
@@ -386,74 +388,12 @@ async function fetchReport(
   };
 }
 
-const feasibilityConfig: Record<
-  Feasibility,
-  { color: string; bg: string; border: string }
-> = {
-  high: { color: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-200" },
-  medium: { color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
-  low: { color: "text-rose-700", bg: "bg-rose-50", border: "border-rose-200" },
-};
-
-const priorityConfig: Record<
-  Priority,
-  { color: string; bg: string; border: string }
-> = {
-  high: { color: "text-rose-700", bg: "bg-rose-50", border: "border-rose-200" },
-  medium: { color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
-  low: { color: "text-muted-foreground", bg: "bg-muted", border: "border-border" },
-};
-
-function ScoreRing({ score }: { score: number }) {
-  const radius = 70;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - score / 100);
-  return (
-    <div className="relative flex h-44 w-44 items-center justify-center">
-      <svg className="h-44 w-44 -rotate-90" viewBox="0 0 160 160">
-        <circle cx="80" cy="80" r={radius} fill="none" stroke="#f4f4f5" strokeWidth="12" />
-        <circle
-          cx="80"
-          cy="80"
-          r={radius}
-          fill="none"
-          stroke="url(#scoreGradient)"
-          strokeWidth="12"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="transition-all duration-700"
-        />
-        <defs>
-          <linearGradient id="scoreGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#18181b" />
-            <stop offset="100%" stopColor="#52525b" />
-          </linearGradient>
-        </defs>
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-4xl font-semibold tracking-tight text-brand">
-          {score}
-          <span className="text-xl font-normal text-muted-foreground">/100</span>
-        </span>
-      </div>
-    </div>
-  );
-}
-
 function LoadingState() {
   const t = useTranslations("report");
   return (
-    <div className="flex min-h-[40vh] flex-col items-center justify-center px-6 py-16">
-      <div className="flex flex-col items-center gap-4">
-        <div className="flex gap-1.5">
-          <span className="h-2.5 w-2.5 animate-bounce rounded-full bg-brand [animation-delay:-0.3s]"></span>
-          <span className="h-2.5 w-2.5 animate-bounce rounded-full bg-brand [animation-delay:-0.15s]"></span>
-          <span className="h-2.5 w-2.5 animate-bounce rounded-full bg-brand"></span>
-        </div>
-        <div className="text-base font-medium text-brand">{t("loading.title")}</div>
-        <div className="text-sm text-muted-foreground">{t("loading.subtitle")}</div>
-      </div>
+    <div className="mx-auto w-full max-w-4xl px-6 py-16 sm:px-8">
+      <SkeletonPanel lines={4} />
+      <p className="mt-6 text-sm text-muted-foreground">{t("loading.title")}</p>
     </div>
   );
 }
@@ -465,7 +405,9 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
   const [error, setError] = useState(false);
   const [focusDirection, setFocusDirection] = useState<string | undefined>(undefined);
   const [saveState, setSaveState] = useState<"idle" | "anon" | "ask" | "saved">("idle");
+  const [tab, setTab] = useState<ModuleKey>("overview");
   const { user } = useAuth();
+  const isEn = locale === "en";
 
   // 注册 / 登录后回到这份报告：报告内容此时已在本机，账号接上即可保存
   const signupHref = `/login?mode=signup&next=${encodeURIComponent(returnTo)}`;
@@ -564,430 +506,401 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
   if (!report) {
     return (
       <AppShell>
-      <p className="mx-auto w-full max-w-4xl px-6 pt-4 text-[11px] leading-5 text-muted-foreground sm:px-8">
-        {t("aiBanner")}
-      </p>
-      <div className="min-h-screen bg-background pb-24">
         <div className="mx-auto w-full max-w-4xl px-6 py-10 sm:px-8">
-          <header className="mb-8 flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <p className="text-sm text-muted-foreground">{t("header.reportLabel")}</p>
-            </div>
-            <h1 className="text-3xl font-semibold tracking-tight text-brand">
+          <header className="mb-8">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               {profile.name ? t("header.titleWithName", { name: profile.name }) : t("header.title")}
             </h1>
           </header>
-          {profile.assessment && <AssessmentCard assessment={profile.assessment} />}
-          <LoadingState />
+          <SkeletonPanel lines={4} />
         </div>
-      </div>
       </AppShell>
     );
   }
 
-  const feasibility = feasibilityConfig[report.feasibility];
+  const primaryPath = report.possiblePaths[0];
+  const heroTitle = primaryPath?.title || profile.targetRole || report.possiblePaths[0]?.title || t("paths.primaryTitle");
+  const heroDesc = primaryPath?.description || report.currentAssessment;
+  const heroScore = report.matchScore ?? primaryPath?.matchScore;
+
+  const metrics = [
+    heroScore !== undefined
+      ? { label: isEn ? "Match" : "匹配度", value: `${heroScore}/100` }
+      : null,
+    {
+      label: isEn ? "Feasibility" : "可行性",
+      value: t(`feasibility.${report.feasibility}`),
+    },
+    report.aiReplaceRisk !== undefined
+      ? { label: isEn ? "AI replacement risk" : "AI 替代风险", value: `${report.aiReplaceRisk}/100` }
+      : null,
+  ].filter((m): m is { label: string; value: string } => m !== null);
+
+  const tabs: { key: ModuleKey; label: string }[] = [
+    { key: "overview", label: isEn ? "Overview" : "概览" },
+    { key: "paths", label: isEn ? "Directions" : "方向" },
+    { key: "skills", label: isEn ? "Skills" : "技能" },
+    { key: "plan", label: isEn ? "Plan" : "计划" },
+    { key: "risks", label: isEn ? "Risks" : "风险" },
+  ];
 
   return (
     <AppShell>
-    <p className="mx-auto w-full max-w-4xl px-6 pt-4 text-[11px] leading-5 text-muted-foreground sm:px-8">
-      {t("aiBanner")}
-    </p>
-    <div className="min-h-screen bg-background pb-24">
-      <div className="mx-auto w-full max-w-4xl px-6 py-10 sm:px-8">
-        <header className="mb-8 flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <p className="text-sm text-muted-foreground">{t("header.reportLabel")}</p>
-            {error && (
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
-                {t("header.offlineBadge")}
-              </span>
-            )}
-          </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-brand">
-            {profile.name ? t("header.titleWithName", { name: profile.name }) : t("header.title")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {t("header.generatedAt", {
-              date: new Date().toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US"),
-            })}
-          </p>
-        </header>
-
-        {saveState === "ask" && (
-          <div className="mb-8 rounded-2xl border border-brand/20 bg-brand-light/40 px-5 py-4">
-            <p className="text-sm font-medium text-foreground">
-              你账户里已有一份诊断报告。要把这次的诊断更新为最新吗？
-            </p>
+      <div className="min-h-screen bg-background pb-24">
+        <div className="mx-auto w-full max-w-4xl px-6 py-8 sm:px-8">
+          <header className="mb-6">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              {profile.name ? t("header.titleWithName", { name: profile.name }) : t("header.title")}
+            </h1>
             <p className="mt-1 text-xs text-muted-foreground">
-              更新后旧报告会保留在历史记录里，随时可以回看。
+              {t("header.generatedAt", {
+                date: new Date().toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US"),
+              })}
+              {error ? ` · ${t("header.offlineBadge")}` : ""}
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button onClick={confirmReplace}>更新为最新报告</Button>
-              <Button variant="secondary" onClick={() => setSaveState("idle")}>
-                保留原报告
-              </Button>
-            </div>
-          </div>
-        )}
+          </header>
 
-        {saveState === "anon" && (
-          <div className="mb-8 rounded-2xl border border-brand/25 bg-brand-light/40 px-5 py-5">
-            <p className="text-sm font-semibold text-foreground">注册后，这份报告会存进你的账户</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              现在只存在这台设备上。注册后换设备、下次打开都能继续看，也能把报告直接发给 Coach / Peer。
+          {/* 结论：首屏最显眼的位置 */}
+          <section className="rounded-2xl border border-border bg-white p-6 sm:p-8">
+            <p className="text-xs text-muted-foreground">{isEn ? "Conclusion" : "结论"}</p>
+            <h2 className="mt-2 text-2xl font-semibold leading-snug text-foreground sm:text-3xl">
+              {heroTitle}
+            </h2>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+              {heroDesc}
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Link
-                href={signupHref}
-                className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-hover"
-              >
-                注册并保存报告
-              </Link>
-              <Link
-                href={signinHref}
-                className="rounded-xl border border-border bg-white px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-              >
-                已有账号，登录
-              </Link>
-            </div>
-          </div>
-        )}
+            <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4 border-t border-border pt-5">
+              {metrics.map((m) => (
+                <div key={m.label}>
+                  <dt className="text-xs text-muted-foreground">{m.label}</dt>
+                  <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground sm:text-xl">
+                    {m.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
 
-        {saveState === "saved" && (
-          <p className="mb-6 text-xs text-emerald-600">已更新到你的账户，旧报告保留在历史记录中。</p>
-        )}
-
-        {profile.assessment && <AssessmentCard assessment={profile.assessment} />}
-
-        {/* AI 替代风险 */}
-        {report.aiReplaceRisk !== undefined && (
-          <section className="card mb-6 border-l-4 border-l-amber-500">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-brand">
-                <span className="text-base">🤖</span> {t("aiRisk.title")}
-              </h2>
-              <div className="flex items-center gap-2">
-                <div className="h-2 w-24 overflow-hidden rounded-full bg-gray-200">
-                  <div
-                    className={`h-full rounded-full ${
-                      report.aiReplaceRisk >= 70 ? "bg-red-500" : report.aiReplaceRisk >= 40 ? "bg-amber-500" : "bg-emerald-500"
+          {/* 模块切换：一次只看一块，不必一直往下滚 */}
+          <div className="sticky top-14 z-10 -mx-6 mt-6 border-b border-border bg-background/95 px-6 backdrop-blur sm:-mx-8 sm:px-8">
+            <div className="flex gap-1 overflow-x-auto">
+              {tabs.map((item) => {
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    onClick={() => setTab(item.key)}
+                    role="tab"
+                    aria-selected={active}
+                    className={`relative shrink-0 px-3 py-3 text-sm transition-colors ${
+                      active
+                        ? "font-medium text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
                     }`}
-                    style={{ width: `${report.aiReplaceRisk}%` }}
-                  />
-                </div>
-                <span className={`text-sm font-bold ${
-                  report.aiReplaceRisk >= 70 ? "text-red-600" : report.aiReplaceRisk >= 40 ? "text-amber-600" : "text-emerald-600"
-                }`}>
-                  {report.aiReplaceRisk}/100
-                </span>
-              </div>
+                  >
+                    {item.label}
+                    {active && <span className="absolute inset-x-2 bottom-0 h-0.5 bg-brand" />}
+                  </button>
+                );
+              })}
             </div>
-            <div className="mb-2 flex items-center gap-2">
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                report.aiReplaceRisk >= 70 ? "bg-red-50 text-red-700" : report.aiReplaceRisk >= 40 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"
-              }`}>
-                {report.aiReplaceRisk >= 70 ? t("aiRisk.high") : report.aiReplaceRisk >= 40 ? t("aiRisk.medium") : t("aiRisk.low")}
-              </span>
-            </div>
-            {report.aiReplaceAnalysis && (
-              <p className="text-sm leading-relaxed text-muted-foreground">{report.aiReplaceAnalysis}</p>
-            )}
-          </section>
-        )}
-
-        {/* 简历摘要 */}
-        {report.resumeSummary && (
-          <section className="card mb-6 border-l-4 border-l-tech">
-            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-brand">
-              <span className="text-base">📄</span> {t("resume.title")}
-            </h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">{report.resumeSummary}</p>
-          </section>
-        )}
-
-        {/* 选择-结论关联分析 */}
-        {report.choiceAnalysis && (
-          <section className="card mb-6 border-l-4 border-l-brand">
-            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-brand">
-              <span className="text-base">🔗</span> {t("analysis.title")}
-            </h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">{report.choiceAnalysis}</p>
-            {profile._exploreDetail?.answers && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {t("analysis.basis")}
-              </p>
-            )}
-          </section>
-        )}
-
-        {/* 模式感知：Type A（探索）→ 主推方向在前；Type B（定向）→ 匹配度在前 */}
-        {profile.type === "B" && report.matchScore !== undefined ? (
-          <section className="card mb-6 flex flex-col items-center gap-6 sm:flex-row sm:gap-10">
-            <ScoreRing score={report.matchScore} />
-            <div className="flex flex-col items-center gap-2 text-center sm:items-start sm:text-left">
-              <span className="inline-flex items-center rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">
-                {report.matchScore >= 75 ? t("match.excellent") : report.matchScore >= 60 ? t("match.good") : t("match.needsWork")}
-              </span>
-              <h2 className="text-xl font-semibold text-brand">
-                {t("match.heading", { role: profile.targetRole || t("match.defaultRole") })}
-              </h2>
-              <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-                {t("match.description")}
-              </p>
-            </div>
-          </section>
-        ) : (
-          <section className="mb-6">
-            <div className="mb-4 flex items-center gap-2">
-              <h2 className="text-base font-semibold text-brand">{t("paths.primaryTitle")}</h2>
-              <span className="rounded-full bg-brand-light px-2 py-0.5 text-[10px] text-muted-foreground">
-                {t("paths.explorationBadge")}
-              </span>
-            </div>
-
-            {/* 主推方向大卡片 */}
-            {report.possiblePaths.length > 0 && (
-              <div className="card relative mb-4 overflow-hidden border-2 border-brand bg-gradient-to-br from-brand-light to-white">
-                <span className="absolute right-3 top-3 rounded-full bg-brand px-2.5 py-1 text-[10px] font-medium text-white">
-                  {t("paths.bestRecommendation")}
-                </span>
-                <div className="flex items-start justify-between gap-3 pr-20">
-                  <div className="flex-1">
-                    <h3 className="text-xl font-bold text-brand">{report.possiblePaths[0].title}</h3>
-                    {report.possiblePaths[0].matchScore !== undefined && (
-                      <p className="mt-1 text-sm text-brand">
-                        {t("paths.matchScoreLabel")} <span className="text-lg font-bold">{report.possiblePaths[0].matchScore}</span>/100
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{report.possiblePaths[0].description}</p>
-                {report.possiblePaths[0].tags.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {report.possiblePaths[0].tags.map((tag) => (
-                      <span key={tag} className="chip">{tag}</span>
-                    ))}
-                  </div>
-                )}
-                <p className="mt-3 text-xs text-muted-foreground">
-                  {t("paths.followsDirection")}
-                </p>
-              </div>
-            )}
-
-            {/* 其他参考方向 */}
-            {report.possiblePaths.length > 1 && (
-              <>
-                <div className="mb-3 flex items-center gap-2">
-                  <h3 className="text-sm font-medium text-brand">{t("paths.otherTitle")}</h3>
-                  <span className="text-[10px] text-muted-foreground">{t("paths.switchHint")}</span>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {report.possiblePaths.slice(1).map((pathway) => (
-                    <button
-                      key={pathway.title}
-                      onClick={() => switchDirection(pathway.title)}
-                      className="card text-left transition-all hover:-translate-y-0.5 hover:border-brand-border hover:shadow-md"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-sm font-semibold text-brand">{pathway.title}</h4>
-                        {pathway.matchScore !== undefined && (
-                          <span className="shrink-0 rounded-full bg-brand-light px-2 py-0.5 text-[10px] font-semibold text-brand">
-                            {pathway.matchScore}/100
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground line-clamp-2">{pathway.description}</p>
-                      <span className="mt-2 inline-flex items-center gap-1 text-[10px] font-medium text-brand">
-                        {t("paths.switchAction")}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </section>
-        )}
-
-        <section className="card mb-6">
-          <h2 className="mb-3 text-base font-semibold text-brand">{t("assessment.title")}</h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">{report.currentAssessment}</p>
-        </section>
-
-        <section className="card mb-6">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-brand">{t("feasibility.title")}</h2>
-            <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${feasibility.bg} ${feasibility.color} ${feasibility.border}`}>
-              {t(`feasibility.${report.feasibility}`)}
-            </span>
           </div>
-          <p className="text-sm leading-relaxed text-muted-foreground">{report.feasibilityExplanation}</p>
-        </section>
 
-        <section className="card mb-6">
-          <h2 className="mb-4 text-base font-semibold text-brand">{t("skills.title")}</h2>
-          <ul className="flex flex-col divide-y divide-border">
-            {report.skillsToAcquire.map((skill) => {
-              const cfg = priorityConfig[skill.priority];
-              return (
-                <li key={skill.name} className="flex items-start justify-between gap-4 py-4">
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-brand">{skill.name}</p>
-                    <p className="mt-0.5 text-sm text-muted-foreground">{skill.description}</p>
-                  </div>
-                  <span className={`shrink-0 self-center inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.bg} ${cfg.color} ${cfg.border}`}>
-                    {t(`priority.${skill.priority}`)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+          <div className="pt-6">
+            {tab === "overview" && (
+              <div className="space-y-6">
+                {profile.assessment && <AssessmentCard assessment={profile.assessment} />}
 
-        <section className="card mb-6">
-          <h2 className="mb-6 text-base font-semibold text-brand">{t("plan.title")}</h2>
-          <ol className="relative ml-2 flex flex-col gap-6 border-l-2 border-dashed border-border pl-6">
-            {report.actionPlan.map((step, idx) => (
-              <li key={step.phase} className="relative">
-                <span className="absolute -left-[31px] top-1 flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-white ring-4 ring-white">
-                  {idx + 1}
-                </span>
-                <div className="flex flex-wrap items-baseline gap-x-3">
-                  <p className="text-sm font-medium text-brand">{step.phase} · {step.title}</p>
-                  <span className="text-xs text-muted-foreground">{step.duration}</span>
-                </div>
-                <ul className="mt-2 space-y-1">
-                  {step.details.map((detail) => (
-                    <li key={detail} className="text-sm leading-relaxed text-muted-foreground">· {detail}</li>
+                <section className="rounded-2xl border border-border bg-white p-6">
+                  <h2 className="text-base font-semibold text-foreground">{t("assessment.title")}</h2>
+                  <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                    {report.currentAssessment}
+                  </p>
+                </section>
+
+                {report.choiceAnalysis && (
+                  <section className="rounded-2xl border border-border bg-white p-6">
+                    <h2 className="text-base font-semibold text-foreground">
+                      {isEn ? "How this conclusion was reached" : "这份结论怎么来的"}
+                    </h2>
+                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                      {report.choiceAnalysis}
+                    </p>
+                  </section>
+                )}
+
+                {report.resumeSummary && (
+                  <section className="rounded-2xl border border-border bg-white p-6">
+                    <h2 className="text-base font-semibold text-foreground">{t("resume.title")}</h2>
+                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                      {report.resumeSummary}
+                    </p>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {tab === "paths" && (
+              <div className="space-y-6">
+                {primaryPath && (
+                  <section className="rounded-2xl border border-border bg-white p-6">
+                    <div className="flex items-start justify-between gap-4">
+                      <h2 className="text-lg font-semibold text-foreground">{primaryPath.title}</h2>
+                      {primaryPath.matchScore !== undefined && (
+                        <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                          {isEn ? `Match ${primaryPath.matchScore}/100` : `匹配 ${primaryPath.matchScore}/100`}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      {primaryPath.description}
+                    </p>
+                    {primaryPath.tags.length > 0 && (
+                      <p className="mt-3 text-xs text-muted-foreground">{primaryPath.tags.join(" · ")}</p>
+                    )}
+                  </section>
+                )}
+
+                {report.possiblePaths.length > 1 && (
+                  <section>
+                    <h3 className="mb-3 text-sm font-medium text-foreground">
+                      {t("paths.otherTitle")}
+                    </h3>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {report.possiblePaths.slice(1).map((pathway) => (
+                        <button
+                          key={pathway.title}
+                          onClick={() => switchDirection(pathway.title)}
+                          className="rounded-2xl border border-border bg-white p-5 text-left transition-colors hover:border-brand/40"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="text-sm font-medium text-foreground">{pathway.title}</h4>
+                            {pathway.matchScore !== undefined && (
+                              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                                {pathway.matchScore}/100
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                            {pathway.description}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">{t("paths.switchHint")}</p>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {tab === "skills" && (
+              <section className="rounded-2xl border border-border bg-white p-6">
+                <h2 className="text-base font-semibold text-foreground">{t("skills.title")}</h2>
+                <ul className="mt-2 divide-y divide-border">
+                  {report.skillsToAcquire.map((skill) => (
+                    <li key={skill.name} className="flex items-start justify-between gap-4 py-3.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground">{skill.name}</p>
+                        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                          {skill.description}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {t(`priority.${skill.priority}`)}
+                      </span>
+                    </li>
                   ))}
                 </ul>
-              </li>
-            ))}
-          </ol>
-        </section>
+              </section>
+            )}
 
-        {/* 定向模式下的转型路径 */}
-        {profile.type === "B" && (
-          <section className="mb-6">
-            <h2 className="mb-4 text-base font-semibold text-brand">{t("directPaths.title")}</h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {report.possiblePaths.map((pathway) => (
-                <div key={pathway.title} className="card flex flex-col gap-3 transition-all hover:-translate-y-0.5 hover:border-brand-border hover:shadow-md">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-base font-semibold text-brand">{pathway.title}</h3>
-                    {pathway.matchScore !== undefined && (
-                      <span className="shrink-0 rounded-full bg-brand-light px-2.5 py-1 text-xs font-semibold text-brand">
-                        {pathway.matchScore}/100
+            {tab === "plan" && (
+              <section className="rounded-2xl border border-border bg-white p-6">
+                <h2 className="text-base font-semibold text-foreground">{t("plan.title")}</h2>
+                <ol className="mt-4 space-y-5">
+                  {report.actionPlan.map((step, idx) => (
+                    <li key={step.phase} className="flex gap-4">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs tabular-nums text-muted-foreground">
+                        {idx + 1}
                       </span>
-                    )}
-                  </div>
-                  <p className="text-sm leading-relaxed text-muted-foreground">{pathway.description}</p>
-                  <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
-                    {pathway.tags.map((tag) => (
-                      <span key={tag} className="chip">{tag}</span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
+                      <div className="min-w-0 flex-1 border-b border-border pb-5 last:border-b-0 last:pb-0">
+                        <div className="flex flex-wrap items-baseline gap-x-3">
+                          <p className="text-sm font-medium text-foreground">
+                            {step.phase} · {step.title}
+                          </p>
+                          <span className="text-xs text-muted-foreground">{step.duration}</span>
+                        </div>
+                        <ul className="mt-2 space-y-1">
+                          {step.details.map((detail) => (
+                            <li key={detail} className="text-sm leading-relaxed text-muted-foreground">
+                              {detail}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
 
-        {/* 转型风险点 */}
-        {report.riskPoints && report.riskPoints.length > 0 && (
-          <section className="card mb-6 border-l-4 border-l-red-400">
-            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-brand">
-              <span className="text-base">⚠️</span> {t("risks.title")}
-            </h2>
-            <p className="mb-3 text-xs text-muted-foreground">
-              {t("risks.description")}
-            </p>
-            <ul className="space-y-2">
-              {report.riskPoints.map((risk, idx) => (
-                <li key={idx} className="flex items-start gap-2 rounded-lg bg-red-50/50 p-2.5">
-                  <span className="mt-0.5 text-xs text-red-500 shrink-0">●</span>
-                  <span className="text-sm leading-relaxed text-foreground/80">{risk}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {/* 推荐公司 */}
-        {report.recommendedCompanies && report.recommendedCompanies.length > 0 && (
-          <section className="card mb-6">
-            <h2 className="mb-4 flex items-center gap-2 text-base font-semibold text-brand">
-              <span>🏢</span> {t("companies.title")}
-            </h2>
-            <p className="mb-4 text-xs text-muted-foreground">
-              {t("companies.description")}
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {report.recommendedCompanies.map((company) => (
-                <div key={company.name + company.position} className="rounded-xl border border-border bg-white p-4 transition-colors hover:border-brand-border">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-brand">{company.name}</h3>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{company.position}</p>
+            {tab === "risks" && (
+              <div className="space-y-6">
+                {report.aiReplaceRisk !== undefined && (
+                  <section className="rounded-2xl border border-border bg-white p-6">
+                    <div className="flex items-baseline justify-between gap-4">
+                      <h2 className="text-base font-semibold text-foreground">{t("aiRisk.title")}</h2>
+                      <span className="text-sm tabular-nums text-muted-foreground">
+                        {report.aiReplaceRisk}/100
+                      </span>
                     </div>
-                    <span className="shrink-0 rounded-full bg-brand-light px-2 py-0.5 text-[10px] font-medium text-brand">
-                      {t("companies.matchBadge")}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{company.reason}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
+                    <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-brand"
+                        style={{ width: `${report.aiReplaceRisk}%` }}
+                      />
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {report.aiReplaceRisk >= 70
+                        ? t("aiRisk.high")
+                        : report.aiReplaceRisk >= 40
+                        ? t("aiRisk.medium")
+                        : t("aiRisk.low")}
+                    </p>
+                    {report.aiReplaceAnalysis && (
+                      <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                        {report.aiReplaceAnalysis}
+                      </p>
+                    )}
+                  </section>
+                )}
 
-        {/* 报告读完后的注册引导：把这份报告带回账号 */}
-        {!user && (
-          <section className="mt-4 rounded-2xl border border-brand bg-gradient-to-br from-brand-light to-white px-6 py-6 text-center">
-            <p className="text-base font-semibold text-brand">把这份报告带走</p>
-            <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-muted-foreground">
-              注册一个账号，测评结果、画像和报告都会保存下来，换设备也能继续；之后约 Coach / Peer 也只需要登录。
-            </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Link href={signupHref} className="btn-primary">
-                注册并保存报告
-              </Link>
-              <Link href={signinHref} className="btn-secondary">
-                已有账号，登录
-              </Link>
-            </div>
-          </section>
-        )}
+                {report.riskPoints && report.riskPoints.length > 0 && (
+                  <section className="rounded-2xl border border-border bg-white p-6">
+                    <h2 className="text-base font-semibold text-foreground">{t("risks.title")}</h2>
+                    <ul className="mt-2 divide-y divide-border">
+                      {report.riskPoints.map((risk, idx) => (
+                        <li key={idx} className="py-3 text-sm leading-relaxed text-muted-foreground">
+                          {risk}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
 
-        {/* 开始转型 CTA */}
-        <section className="sticky bottom-0 -mx-6 mt-4 border-t border-border bg-background/90 px-6 py-5 backdrop-blur sm:-mx-8 sm:px-8">
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-            <Link
-              href="/coach?tab=human"
-              onClick={() => track(EVENTS.bookingClick, { source: "report_coach_list" })}
-              className="btn-secondary"
-            >
-              {t("cta.bookCoach")}
-            </Link>
-            <button
-              onClick={() => {
-                // 保存主推方向到 localStorage，coach 页面会读取
-                const primaryPath = report.possiblePaths[0]?.title || profile.targetRole || "";
-                if (primaryPath) {
-                  localStorage.setItem("pathway:primary-path", primaryPath);
-                }
-                // 保存完整报告数据供 coach 页面使用
-                localStorage.setItem("pathway:full-report", JSON.stringify(report));
-                window.location.href = "/coach?tab=ai&action=start";
-              }}
-              className="btn-primary"
-            >
-              {t("cta.start")}
-            </button>
+                {report.recommendedCompanies && report.recommendedCompanies.length > 0 && (
+                  <section className="rounded-2xl border border-border bg-white p-6">
+                    <h2 className="text-base font-semibold text-foreground">{t("companies.title")}</h2>
+                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {report.recommendedCompanies.map((company) => (
+                        <div
+                          key={company.name + company.position}
+                          className="rounded-xl border border-border p-4"
+                        >
+                          <h3 className="text-sm font-medium text-foreground">{company.name}</h3>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{company.position}</p>
+                          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                            {company.reason}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
           </div>
-        </section>
+
+          {saveState === "saved" && (
+            <p className="mt-4 text-xs text-muted-foreground">
+              {isEn ? "Saved to your account." : "已更新到你的账户，旧报告保留在历史记录中。"}
+            </p>
+          )}
+
+          {saveState === "ask" && (
+            <div className="mt-4 rounded-2xl border border-border bg-white px-5 py-4">
+              <p className="text-sm font-medium text-foreground">
+                {isEn
+                  ? "You already have a saved report. Replace it with this one?"
+                  : "账户里已有一份报告，要用这次的替换吗？"}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button onClick={confirmReplace}>{isEn ? "Replace" : "更新为最新"}</Button>
+                <Button variant="secondary" onClick={() => setSaveState("idle")}>
+                  {isEn ? "Keep old" : "保留原报告"}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {saveState === "anon" && (
+            <div className="mt-4 rounded-2xl border border-border bg-white px-5 py-4">
+              <p className="text-sm font-medium text-foreground">
+                {isEn ? "Sign up to keep this report" : "注册后，这份报告会存进你的账户"}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                {isEn
+                  ? "Right now it only lives on this device. After signing up you can open it anywhere."
+                  : "现在只存在这台设备上，换设备或下次打开就没了。"}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Link href={signupHref} className="btn-primary">
+                  {isEn ? "Sign up and save" : "注册并保存报告"}
+                </Link>
+                <Link href={signinHref} className="btn-secondary">
+                  {isEn ? "Sign in" : "已有账号，登录"}
+                </Link>
+              </div>
+            </div>
+          )}
+
+          <p className="mt-8 text-[11px] leading-5 text-muted-foreground">{t("aiBanner")}</p>
+
+          {!user && (
+            <section className="mt-6 rounded-2xl border border-border bg-white px-6 py-6 text-center">
+              <p className="text-base font-semibold text-foreground">
+                {isEn ? "Take this report with you" : "把这份报告带走"}
+              </p>
+              <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-muted-foreground">
+                {isEn
+                  ? "Sign up and your report is saved to your account, on any device."
+                  : "注册一个账号，报告会存下来，换设备也能继续看。"}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Link href={signupHref} className="btn-primary">
+                  {isEn ? "Sign up and save" : "注册并保存报告"}
+                </Link>
+                <Link href={signinHref} className="btn-secondary">
+                  {isEn ? "Sign in" : "已有账号，登录"}
+                </Link>
+              </div>
+            </section>
+          )}
+
+          <section className="sticky bottom-0 -mx-6 mt-6 border-t border-border bg-background/90 px-6 py-3 backdrop-blur sm:-mx-8 sm:px-8">
+            <div className="flex items-center justify-end gap-2">
+              <Link
+                href="/coach?tab=human"
+                onClick={() => track(EVENTS.bookingClick, { source: "report_coach_list" })}
+                className="btn-secondary flex-1 sm:flex-none"
+              >
+                {t("cta.bookCoach")}
+              </Link>
+              <button
+                onClick={() => {
+                  const primary = report.possiblePaths[0]?.title || profile.targetRole || "";
+                  if (primary) localStorage.setItem("pathway:primary-path", primary);
+                  localStorage.setItem("pathway:full-report", JSON.stringify(report));
+                  window.location.href = "/coach?tab=ai&action=start";
+                }}
+                className="btn-primary flex-1 sm:flex-none"
+              >
+                {t("cta.start")}
+              </button>
+            </div>
+          </section>
+        </div>
       </div>
-    </div>
     </AppShell>
   );
 }

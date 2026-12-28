@@ -1,7 +1,7 @@
 {
   "header": {
     "title": "个人档案",
-    "description": "管理你的账号信息和简历。小北会根据这里的简历和资料，给出更精准的转型建议。"
+    "description": "管理账号信息和简历。"
   },
   "account": {
     "title": "账号信息",
@@ -14,16 +14,16 @@
   },
   "coachMarket": {
     "title": "真人教练",
-    "description": "与过来人 1v1 视频会话，价格由教练自行设定，由平台人工对接。你也可以申请成为 Peer 或 Coach。",
-    "findCoach": "🔍 找教练",
-    "findCoachHint": "按公司、学校、话题筛选",
-    "myBookings": "📅 我的预约",
+    "description": "和过来人 1v1 视频，价格由教练自己设定。你也可以申请成为 Peer 或 Coach。",
+    "findCoach": "找教练",
+    "findCoachHint": "按城市、话题筛选",
+    "myBookings": "我的预约",
     "myBookingsHint": "查看档期、进入会话、评价",
-    "coachCenter": "🧑‍🏫 教练中心",
+    "coachCenter": "教练中心",
     "coachCenterHint": "开通主页、管理档期与收入",
-    "applyTitle": "🧑‍🏫 申请成为 Peer / Coach",
-    "applyHint": "提交身份申请，查看审核进度",
-    "adminReview": "🛡️ 教练入驻审核",
+    "applyTitle": "申请成为 Peer / Coach",
+    "applyHint": "提交申请，查看审核进度",
+    "adminReview": "教练入驻审核",
     "adminReviewHint": "审核教练申请与证明材料"
   },
   "resumes": {

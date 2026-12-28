@@ -527,10 +527,7 @@ function LoginInner() {
         <Header />
         <main className="flex flex-1 items-center justify-center px-6 pb-16">
           <div className="w-full max-w-md text-center">
-            <div className="mb-6 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-2xl">
-              📧
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-brand">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               {t("step.title")}
             </h1>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
@@ -642,10 +639,7 @@ function LoginInner() {
           )}
 
           <div className="mb-8 text-center">
-            <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-2xl">
-              🔑
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-brand">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               {mode === "signin" ? t("titleSignIn") : t("titleSignUp")}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -695,20 +689,6 @@ function LoginInner() {
             </div>
           )}
 
-          <div className="mb-5 rounded-2xl border border-border bg-white px-4 py-3 text-xs leading-6 text-muted-foreground">
-            <p>
-              <b className="text-foreground">{t("roles.studentTitle")}</b>
-              <span className="ml-1">{t("roles.studentDesc")}</span>
-            </p>
-            <p className="mt-1.5">
-              <b className="text-foreground">{t("roles.coachTitle")}</b>
-              <span className="ml-1">{t("roles.coachDesc")}</span>
-              <Link href="/become-coach" className="ml-1 whitespace-nowrap text-brand underline underline-offset-2">
-                {t("roles.coachLink")}
-              </Link>
-            </p>
-          </div>
-
           <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
             {(["signin", "signup"] as Mode[]).map((m) => (
               <button
@@ -742,9 +722,6 @@ function LoginInner() {
                   autoComplete="nickname"
                   className="input-primary"
                 />
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {t("fields.nameHint")}
-                </p>
               </Field>
             )}
 

@@ -179,10 +179,10 @@ export default function DashboardPage() {
         {application && (
           <Link
             href="/become-coach"
-            className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-brand bg-gradient-to-r from-brand-light to-sage p-5 transition-all hover:shadow-md"
+            className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-white p-5 transition-colors hover:border-brand/40"
           >
             <div>
-              <h2 className="text-sm font-semibold text-brand">
+              <h2 className="text-sm font-medium text-foreground">
                 我的 {application.role ? (application.role === "coach" ? "Coach" : "Peer") : ""} 申请 ·{" "}
                 {APPLICATION_STATUS_TEXT[application.status] ?? "处理中"}
               </h2>
@@ -190,9 +190,7 @@ export default function DashboardPage() {
                 查看审核进度、补充材料或撤回申请
               </p>
             </div>
-            <span className="shrink-0 rounded-full bg-brand px-4 py-2 text-xs font-medium text-white">
-              查看申请进度 →
-            </span>
+            <span className="shrink-0 text-xs text-brand">查看申请进度 →</span>
           </Link>
         )}
 
@@ -210,19 +208,19 @@ export default function DashboardPage() {
         {(isAdmin || canBootstrap) && (
           <Link
             href="/admin/verifications"
-            className="mb-6 flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 p-5 transition-all hover:shadow-md"
+            className="mb-6 flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50/60 p-5"
           >
             <div>
-              <h2 className="text-sm font-semibold text-amber-800">
-                {isAdmin ? "🛡️ 教练入驻审核后台" : "🛡️ 启用管理员权限"}
+              <h2 className="text-sm font-medium text-amber-900">
+                {isAdmin ? "教练入驻审核后台" : "启用管理员权限"}
               </h2>
-              <p className="mt-1 text-xs text-amber-700">
+              <p className="mt-1 text-xs text-amber-800">
                 {isAdmin
-                  ? "审核新教练提交的学历/工作证明材料：先看 AI 初审结论，再做人工通过或驳回"
-                  : "你位于首个管理员白名单，点此完成启用后即可审核教练入驻与管理合伙人"}
+                  ? "审核教练提交的学历与工作材料，可参考 AI 初审结论。"
+                  : "你位于首个管理员白名单，完成启用后即可审核教练入驻。"}
               </p>
             </div>
-            <span className="rounded-full bg-amber-600 px-4 py-2 text-xs font-medium text-white">
+            <span className="shrink-0 text-xs font-medium text-amber-800">
               {isAdmin ? "进入审核 →" : "立即启用 →"}
             </span>
           </Link>
@@ -231,39 +229,36 @@ export default function DashboardPage() {
         {/* 简历 JD 定向优化工作台 */}
         <Link
           href="/resume-optimize"
-          className="mb-6 flex items-center justify-between rounded-2xl border border-brand bg-gradient-to-r from-brand-light to-sage p-6 transition-all hover:shadow-lg"
+          className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-border bg-white p-6 transition-colors hover:border-brand/40"
         >
           <div>
-            <h2 className="text-base font-semibold text-brand">简历 JD 定向优化工作台</h2>
+            <h2 className="text-base font-medium text-foreground">简历优化</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              上传简历与目标 JD，AI 先输出匹配分析报告，再基于报告定向改写简历，保留原始排版
+              上传简历和目标 JD，先看匹配分析，再按岗位改写，保留原排版。
             </p>
           </div>
-          <span className="rounded-full bg-brand px-4 py-2 text-sm font-medium text-white">
-            新建优化 →
-          </span>
+          <span className="shrink-0 text-sm text-brand">新建优化 →</span>
         </Link>
 
         {/* 优化简历版本库 */}
         <section className="mb-6 rounded-2xl border border-border bg-white p-6">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-medium text-foreground">📂 优化简历版本库</h2>
+              <h2 className="text-sm font-medium text-foreground">优化简历版本库</h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                每次针对不同岗位 JD 优化后保存的版本，可继续调整、重生成或导出
+                按岗位保存的版本，可以继续调整或导出
               </p>
             </div>
             <Link
               href="/resume-optimize"
-              className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-brand hover:border-brand hover:bg-brand-light/30"
+              className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand"
             >
-              + 新的优化
+              新建
             </Link>
           </div>
 
           {sessions.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-muted/50 p-6 text-center">
-              <div className="mb-2 text-2xl">🎯</div>
+            <div className="rounded-xl border border-dashed border-border p-6 text-center">
               <p className="text-sm text-muted-foreground">
                 还没有针对 JD 优化过简历。<Link href="/resume-optimize" className="text-brand underline">去创建第一个版本</Link>
               </p>
@@ -273,33 +268,33 @@ export default function DashboardPage() {
               {sessions.map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 px-4 py-3"
+                  className="flex items-center justify-between gap-4 rounded-xl border border-border px-4 py-3"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-medium text-foreground">
-                        🎯 {s.strategy || "JD 定向优化"}
+                        {s.strategy || "JD 定向优化"}
                       </span>
                       {s.strictLayout && (
-                        <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
                           严格排版
                         </span>
                       )}
                     </div>
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      📄 {s.resumeFileName} · {new Date(s.updatedAt).toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US")}
+                      {s.resumeFileName} · {new Date(s.updatedAt).toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US")}
                     </p>
                     {s.jdPreview && (
-                      <p className="mt-1 truncate text-[11px] text-muted-foreground/80 line-clamp-1">
+                      <p className="mt-1 truncate text-[11px] text-muted-foreground line-clamp-1">
                         JD: {s.jdPreview}
                       </p>
                     )}
                   </div>
                   <Link
                     href={`/resume-optimize?sessionId=${s.id}`}
-                    className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-hover"
+                    className="shrink-0 text-xs font-medium text-brand hover:underline"
                   >
-                    继续优化 →
+                    继续 →
                   </Link>
                 </div>
               ))}
@@ -381,8 +376,7 @@ export default function DashboardPage() {
           )}
 
           {resumes.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-muted/50 p-8 text-center">
-              <div className="mb-2 text-3xl">📄</div>
+            <div className="rounded-xl border border-dashed border-border p-8 text-center">
               <p className="text-sm text-muted-foreground">
                 {t("resumes.empty")}
               </p>
@@ -392,22 +386,21 @@ export default function DashboardPage() {
               {resumes.map((r) => (
                 <div
                   key={r.id}
-                  className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-3"
+                  className="flex items-center justify-between rounded-xl border border-border px-4 py-3"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="text-lg">📄</span>
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium text-foreground">
                           {r.file_name}
                         </span>
                         {r.is_primary && (
-                          <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-medium text-white">
+                          <span className="text-[11px] text-muted-foreground">
                             {t("resumes.primary")}
                           </span>
                         )}
                         {r.source === "diagnosis" && (
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                          <span className="text-[11px] text-muted-foreground">
                             {t("resumes.fromJourney")}
                           </span>
                         )}
@@ -425,7 +418,7 @@ export default function DashboardPage() {
                     {!r.is_primary && (
                       <button
                         onClick={() => handleSetPrimary(r.id)}
-                        className="rounded-md px-2.5 py-1 text-xs text-muted-foreground hover:bg-brand-light hover:text-brand"
+                        className="rounded-md px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
                       >
                         {t("resumes.setPrimary")}
                       </button>

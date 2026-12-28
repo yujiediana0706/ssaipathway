@@ -3,9 +3,10 @@
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/i18n/routing";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useRef, useEffect, Suspense, useMemo, type ReactNode } from "react";
+import { useState, useRef, useEffect, Suspense, useMemo } from "react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
+import { SkeletonPanel } from "@/components/Skeleton";
 import {
   storeUser,
   syncUserToSupabase,
@@ -71,6 +72,52 @@ interface Basics {
 
 const TOTAL_QUESTIONS = QUESTIONS.length;
 
+const DRAFT_KEY = "pathway:explore:draft:v1";
+/** 旧版本会把这些数据留在 localStorage，全新开始时要一并清掉 */
+const LEGACY_KEYS = ["pathway:full-report", "pathway:report", "pathway:primary-path"];
+
+interface ExploreDraft {
+  basics: Basics;
+  stage: Stage;
+  questionIndex: number;
+  pendingOption: string | null;
+  answers: Record<string, AssessmentAnswer>;
+  painPoints: string[];
+  interestCards: string[];
+  startingPoint: string;
+  pendingStarting: string | null;
+  openAnswer: string;
+  jdText: string;
+  resume: ResumeState;
+  input: string;
+}
+
+function clearExploreDraft() {
+  if (typeof window === "undefined") return;
+  sessionStorage.removeItem(DRAFT_KEY);
+  LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
+}
+
+/**
+ * 只有「同一轮作答中刷新页面」才恢复草稿。
+ * 新打开 /zh/explore、从 /zh/start 进来、站内跳转回来，都视为重新开始，先清空再返回 null。
+ */
+function readDraft(): ExploreDraft | null {
+  if (typeof window === "undefined") return null;
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const isReload = nav?.type === "reload";
+  if (!isReload) {
+    clearExploreDraft();
+    return null;
+  }
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as ExploreDraft) : null;
+  } catch {
+    return null;
+  }
+}
+
 const PART: Record<Exclude<Stage, "generating">, { index: number; label: Bi }> = {
   profile_name: { index: 1, label: { zh: "基础档案", en: "Profile" } },
   profile_role: { index: 1, label: { zh: "基础档案", en: "Profile" } },
@@ -106,23 +153,6 @@ const PROFILE_QUESTIONS = {
   direction: { zh: "你现在的转型处在哪一步？", en: "Where are you in your transition?" },
 } satisfies Record<string, Bi>;
 
-const PROFILE_HINTS = {
-  name: { zh: "一个昵称就好，只会出现在你的报告里。", en: "A nickname is enough—it only appears in your report." },
-  role: { zh: "写你现在的岗位或主要工作就好，例如运营专员、销售经理。", en: "Your current role or main work is enough, e.g. operations specialist or sales manager." },
-  years: { zh: "只用于报告里的「当前状态评估」。", en: "Only used for the current-state assessment in your report." },
-  direction: { zh: "选 A 或 B，会决定后面的题目路径。", en: "Choose A or B—it decides the rest of your path." },
-} satisfies Record<string, Bi>;
-
-/** 与题干明确区分的提示行：浅灰小字 + 图标 + 「提示：」 */
-function Hint({ children }: { children: ReactNode }) {
-  return (
-    <p className="flex items-start gap-1 text-[10px] leading-relaxed text-muted-foreground/80">
-      <span aria-hidden className="mt-[1px] shrink-0 text-[9px]">💡</span>
-      <span>{children}</span>
-    </p>
-  );
-}
-
 const YEAR_OPTIONS: { value: string; label: Bi }[] = [
   { value: "0 到 1 年", label: { zh: "0 到 1 年", en: "0–1 year" } },
   { value: "2 到 4 年", label: { zh: "2 到 4 年", en: "2–4 years" } },
@@ -138,12 +168,12 @@ const DIRECTION_OPTIONS: {
   {
     value: "A",
     title: { zh: "还在探索，没有明确方向", en: "Still exploring, no clear direction yet" },
-    desc: { zh: "我会先帮你看清兴趣和可走的方向。", en: "I'll help you map your interests and possible directions first." },
+    desc: { zh: "先看清兴趣和可能的方向。", en: "Map your interests and possible directions first." },
   },
   {
     value: "B",
     title: { zh: "已有目标方向", en: "I already have a target direction" },
-    desc: { zh: "我会围绕目标岗位做匹配和差距分析。", en: "I'll focus on fit and gaps for your target role." },
+    desc: { zh: "围绕目标岗位看匹配和差距。", en: "Focus on fit and gaps for your target role." },
   },
 ];
 
@@ -199,19 +229,12 @@ function ExploreInner() {
   const L = (text: Bi) => (isEn ? text.en : text.zh);
 
   const [basics, setBasics] = useState<Basics>(() => {
-    const stored = getStoredUser();
-    const type = (stored?.type || searchParams.get("type") || "A") as PathType;
-    return {
-      // 昵称不读取历史草稿/URL 参数，避免旧值（如「123」）进入输入框
-      name: "",
-      currentRole: stored?.currentRole || searchParams.get("role") || "",
-      years: stored?.years || searchParams.get("years") || "",
-      target: stored?.target || searchParams.get("target") || "",
-      type: type === "B" ? "B" : "A",
-    };
+    const type = searchParams.get("type") === "B" ? "B" : "A";
+    return { name: "", currentRole: "", years: "", target: "", type };
   });
   const path: PathType = basics.type;
 
+  const [hydrated, setHydrated] = useState(false);
   const [stage, setStage] = useState<Stage>("profile_name");
   const [profileError, setProfileError] = useState("");
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -232,9 +255,12 @@ function ExploreInner() {
   const [resumeConsent, setResumeConsent] = useState(false);
   const [input, setInput] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [uploadingName, setUploadingName] = useState("");
+  const [uploadError, setUploadError] = useState("");
   const [generating, setGenerating] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const syncedStageRef = useRef<Stage | null>(null);
 
   const { supported: voiceSupported, listening, interim, toggle: toggleVoice } =
     useVoiceInput({
@@ -255,14 +281,81 @@ function ExploreInner() {
     return () => window.removeEventListener("beforeunload", handler);
   }, [stage]);
 
-  /* 进入不同阶段时，把输入框切到对应内容 */
+  /* 进入不同阶段时，把输入框切到对应内容（首帧 / 草稿恢复时不覆盖） */
   useEffect(() => {
+    if (syncedStageRef.current === null || syncedStageRef.current === stage) {
+      syncedStageRef.current = stage;
+      return;
+    }
+    syncedStageRef.current = stage;
     if (stage === "profile_name") setInput(basics.name);
     else if (stage === "profile_role") setInput(basics.currentRole);
     else if (stage === "profile_direction") setInput(basics.target);
     else if (stage === "open" || stage === "jd") setInput("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
+
+  /* 水合完成后再恢复草稿：SSR 与首帧都按空白渲染，避免 hydration 不一致 */
+  useEffect(() => {
+    const saved = readDraft();
+    if (saved) {
+      syncedStageRef.current = saved.stage;
+      setBasics(saved.basics);
+      setStage(saved.stage);
+      setQuestionIndex(saved.questionIndex);
+      setPendingOption(saved.pendingOption);
+      setAnswers(saved.answers);
+      setPainPoints(saved.painPoints);
+      setInterestCards(saved.interestCards);
+      setStartingPoint(saved.startingPoint);
+      setPendingStarting(saved.pendingStarting);
+      setOpenAnswer(saved.openAnswer);
+      setJdText(saved.jdText);
+      setResume(saved.resume);
+      setInput(saved.input);
+    }
+    setHydrated(true);
+  }, []);
+
+  /* 同一轮作答的进度只存在 sessionStorage，刷新可恢复；开始生成报告后清掉 */
+  useEffect(() => {
+    if (!hydrated || stage === "generating") return;
+    const snapshot: ExploreDraft = {
+      basics,
+      stage,
+      questionIndex,
+      pendingOption,
+      answers,
+      painPoints,
+      interestCards,
+      startingPoint,
+      pendingStarting,
+      openAnswer,
+      jdText,
+      resume,
+      input,
+    };
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot));
+    } catch {
+      /* 存不下就算了，不影响作答 */
+    }
+  }, [
+    hydrated,
+    basics,
+    stage,
+    questionIndex,
+    pendingOption,
+    answers,
+    painPoints,
+    interestCards,
+    startingPoint,
+    pendingStarting,
+    openAnswer,
+    jdText,
+    resume,
+    input,
+  ]);
 
   /* 切题时回到卡片顶部 */
   useEffect(() => {
@@ -459,20 +552,25 @@ function ExploreInner() {
   const handleFileUpload = async (file: File) => {
     if (uploading || !file) return;
     setUploading(true);
+    setUploadingName(file.name);
+    setUploadError("");
     try {
       const up = await uploadResumeFile(file);
-      const next: ResumeState = up
-        ? {
-            fileName: up.name || file.name,
-            storagePath: up.path,
-            text: up.text,
-            hasResume: Boolean(up.path || up.text),
-          }
-        : { fileName: file.name, storagePath: "", text: "", hasResume: false };
-      setResume(next);
-      afterResume(next);
+      if (!up) {
+        // 上传失败时不留下半份文件，让用户重试或跳过
+        setResume({ fileName: "", storagePath: "", text: "", hasResume: false });
+        setUploadError(isEn ? "Upload failed. Try again, or skip for now." : "上传失败，可以重试或先跳过。");
+        return;
+      }
+      setResume({
+        fileName: up.name || file.name,
+        storagePath: up.path,
+        text: up.text,
+        hasResume: Boolean(up.path || up.text),
+      });
     } finally {
       setUploading(false);
+      setUploadingName("");
     }
   };
 
@@ -491,6 +589,7 @@ function ExploreInner() {
 
     setGenerating(true);
     setStage("generating");
+    clearExploreDraft();
 
     setTimeout(() => {
       const assessment = computeAssessment({
@@ -610,31 +709,10 @@ function ExploreInner() {
     return "";
   }, [stage, questionIndex, interestCards.length]);
 
-  /* ─── 选项行 ─── */
-  const optionRow = (
-    key: string,
-    label: string,
-    active: boolean,
-    onClick: () => void,
-    index: number
-  ) => (
-    <button
-      key={key}
-      onClick={onClick}
-      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
-        active ? "bg-brand-light/70 text-brand" : "text-foreground hover:bg-black/[0.035]"
-      }`}
-    >
-      <span
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium ${
-          active ? "bg-brand text-white" : "bg-muted text-muted-foreground"
-        }`}
-      >
-        {String.fromCharCode(65 + index)}
-      </span>
-      <span className="text-sm leading-relaxed">{label}</span>
-    </button>
-  );
+  const removeResume = () =>
+    setResume({ fileName: "", storagePath: "", text: "", hasResume: false });
+
+  const parsedChars = resume.text.replace(/\s/g, "").length;
 
   return (
     <div className="min-h-screen bg-[#f6f6f7]">
@@ -666,6 +744,7 @@ function ExploreInner() {
                 ) {
                   return;
                 }
+                clearExploreDraft();
                 router.push("/");
               }}
               className="text-xs text-muted-foreground hover:text-brand"
@@ -700,11 +779,28 @@ function ExploreInner() {
             </h1>
           </div>
 
+          {/* 首帧占位：水合完成前不渲染题目，避免与草稿状态不一致 */}
+          {!hydrated && (
+            <div className="mt-8">
+              <SkeletonPanel lines={3} />
+            </div>
+          )}
+
+          {/* 生成中 */}
+          {hydrated && stage === "generating" && (
+            <div className="mt-8">
+              <SkeletonPanel lines={4} />
+              <p className="mt-6 text-center text-sm text-muted-foreground">
+                {isEn ? "Generating your report…" : "正在生成报告…"}
+              </p>
+            </div>
+          )}
+
           {/* 题目卡片 */}
-          {stage !== "generating" && (
-            <div className="mt-6 rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4">
-              {/* 内部标题栏 */}
-              <div className="mb-4 flex items-center justify-between text-[11px] text-muted-foreground">
+          {hydrated && stage !== "generating" && (
+            <div className="mt-6">
+              {/* 部分 / 进度 */}
+              <div className="mb-5 flex items-center justify-between border-b border-black/[0.06] pb-2 text-[11px] text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
                   <span className="text-[10px]">▤</span>
                   {part ? L(part.label) : ""}
@@ -720,7 +816,6 @@ function ExploreInner() {
                     </button>
                   )}
                   <span className="tabular-nums">{pager}</span>
-                  <span className="text-sm leading-none opacity-30">›</span>
                 </span>
               </div>
 
@@ -728,14 +823,41 @@ function ExploreInner() {
               {stage === "profile_name" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.name)}</p>
-                  <div className="mt-2">
-                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.name)}</Hint>
+                  <div className="relative mt-4">
+                    <input
+                      value={input + (interim ? " " + interim : "")}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        setProfileError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          goNextProfile();
+                        }
+                      }}
+                      placeholder={isEn ? "Your nickname" : "你的昵称"}
+                      autoComplete="off"
+                      className="h-11 w-full rounded-xl border border-black/[0.08] bg-white pl-3.5 pr-11 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-brand"
+                    />
+                    {voiceSupported && (
+                      <button
+                        onClick={toggleVoice}
+                        className={`absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-sm transition-colors ${
+                          listening ? "bg-brand text-white" : "text-muted-foreground hover:bg-muted hover:text-brand"
+                        }`}
+                        aria-label={isEn ? "Voice input" : "语音输入"}
+                        title={isEn ? "Voice input" : "语音输入"}
+                      >
+                        🎙
+                      </button>
+                    )}
                   </div>
-                  <div className="mt-4 flex justify-end">
+                  <div className="mt-4 flex items-center justify-end">
                     <button
                       onClick={goNextProfile}
                       disabled={!input.trim()}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Continue" : "继续"} <span className="text-[10px]">↵</span>
                     </button>
@@ -747,10 +869,37 @@ function ExploreInner() {
               {stage === "profile_role" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.role)}</p>
-                  <div className="mt-2">
-                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.role)}</Hint>
+                  <div className="relative mt-4">
+                    <input
+                      value={input + (interim ? " " + interim : "")}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        setProfileError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          goNextProfile();
+                        }
+                      }}
+                      placeholder={isEn ? "Your current role" : "你现在的岗位或主要工作"}
+                      autoComplete="off"
+                      className="h-11 w-full rounded-xl border border-black/[0.08] bg-white pl-3.5 pr-11 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-brand"
+                    />
+                    {voiceSupported && (
+                      <button
+                        onClick={toggleVoice}
+                        className={`absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-sm transition-colors ${
+                          listening ? "bg-brand text-white" : "text-muted-foreground hover:bg-muted hover:text-brand"
+                        }`}
+                        aria-label={isEn ? "Voice input" : "语音输入"}
+                        title={isEn ? "Voice input" : "语音输入"}
+                      >
+                        🎙
+                      </button>
+                    )}
                   </div>
-                  <div className="mt-4 flex justify-between">
+                  <div className="mt-4 flex items-center justify-between">
                     <button
                       onClick={goBackProfile}
                       className="text-xs text-muted-foreground hover:text-brand"
@@ -760,7 +909,7 @@ function ExploreInner() {
                     <button
                       onClick={goNextProfile}
                       disabled={!input.trim()}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Continue" : "继续"} <span className="text-[10px]">↵</span>
                     </button>
@@ -772,9 +921,6 @@ function ExploreInner() {
               {stage === "profile_years" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.years)}</p>
-                  <div className="mt-2">
-                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.years)}</Hint>
-                  </div>
                   <div className="mt-3 space-y-0.5">
                     {YEAR_OPTIONS.map((opt, idx) => {
                       const active = basics.years === opt.value;
@@ -808,7 +954,7 @@ function ExploreInner() {
                     <button
                       onClick={goNextProfile}
                       disabled={!basics.years}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Continue" : "继续"} <span className="text-[10px]">↵</span>
                     </button>
@@ -820,9 +966,6 @@ function ExploreInner() {
               {stage === "profile_direction" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(PROFILE_QUESTIONS.direction)}</p>
-                  <div className="mt-2">
-                    <Hint>{isEn ? "Tip: " : "提示："}{L(PROFILE_HINTS.direction)}</Hint>
-                  </div>
                   <div className="mt-3 space-y-1.5">
                     {DIRECTION_OPTIONS.map((opt) => {
                       const active = basics.type === opt.value;
@@ -846,17 +989,6 @@ function ExploreInner() {
                       );
                     })}
                   </div>
-                  {basics.type === "B" && (
-                    <input
-                      value={input}
-                      onChange={(e) => {
-                        setInput(e.target.value);
-                        setProfileError("");
-                      }}
-                      placeholder={isEn ? "Target role, e.g. product manager" : "目标岗位，例如：产品经理"}
-                      className="mt-2 w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-brand"
-                    />
-                  )}
                   <div className="mt-4 flex justify-between">
                     <button
                       onClick={goBackProfile}
@@ -867,7 +999,7 @@ function ExploreInner() {
                     <button
                       onClick={goNextProfile}
                       disabled={basics.type === "B" && !input.trim()}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Start" : "开始测评"} <span className="text-[10px]">↵</span>
                     </button>
@@ -885,16 +1017,21 @@ function ExploreInner() {
                 <>
                   <p className="mb-3 text-sm font-semibold text-foreground">{L(currentQuestion.text)}</p>
                   <div className="space-y-0.5">
-                    {currentQuestion.options.map((opt, idx) =>
-                      optionRow(opt.key, L(opt.label), pendingOption === opt.key, () => setPendingOption(opt.key), idx)
-                    )}
+                    {currentQuestion.options.map((opt, idx) => (
+                      <OptionRow
+                        key={opt.key}
+                        label={L(opt.label)}
+                        index={idx}
+                        active={pendingOption === opt.key}
+                        onClick={() => setPendingOption(opt.key)}
+                      />
+                    ))}
                   </div>
-                  <div className="mt-4 flex items-center justify-between gap-3">
-                    <Hint>{isEn ? "Tip: " : "提示："}{L(currentQuestion.hint)}</Hint>
+                  <div className="mt-4 flex items-center justify-end gap-3">
                     <button
                       onClick={confirmAnswer}
                       disabled={!pendingOption}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
                     </button>
@@ -905,8 +1042,7 @@ function ExploreInner() {
               {/* 卡点 */}
               {stage === "pain" && (
                 <>
-                  <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.pain.title)}</p>
-                  <div className="mb-3"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.pain.hint)}</Hint></div>
+                  <p className="mb-3 text-sm font-semibold text-foreground">{L(FLOW.pain.title)}</p>
                   <div className="space-y-0.5">
                     {PAIN_POINTS.map((p, idx) => {
                       const active = painPoints.includes(p.id);
@@ -937,7 +1073,7 @@ function ExploreInner() {
                     <button
                       onClick={() => setStage(path === "A" ? "interests" : "starting")}
                       disabled={painPoints.length === 0}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
                     </button>
@@ -948,8 +1084,7 @@ function ExploreInner() {
               {/* 兴趣卡片 */}
               {stage === "interests" && (
                 <>
-                  <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.interests.title)}</p>
-                  <div className="mb-3"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.interests.hint)}</Hint></div>
+                  <p className="mb-3 text-sm font-semibold text-foreground">{L(FLOW.interests.title)}</p>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                     {INTEREST_CARDS.map((card) => {
                       const active = interestCards.includes(card.id);
@@ -978,7 +1113,7 @@ function ExploreInner() {
                     <button
                       onClick={() => setStage("starting")}
                       disabled={interestCards.length !== 3}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
                     </button>
@@ -989,8 +1124,7 @@ function ExploreInner() {
               {/* 起点 */}
               {stage === "starting" && (
                 <>
-                  <p className="mb-1 text-sm font-semibold text-foreground">{L(FLOW.starting.title)}</p>
-                  <div className="mb-3"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.starting.hint)}</Hint></div>
+                  <p className="mb-3 text-sm font-semibold text-foreground">{L(FLOW.starting.title)}</p>
                   <div className="space-y-0.5">
                     {STARTING_POINTS.map((p, idx) => {
                       const active = pendingStarting === p.id;
@@ -1022,7 +1156,7 @@ function ExploreInner() {
                         setStage("open");
                       }}
                       disabled={!pendingStarting}
-                      className="inline-flex items-center gap-1 rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-30"
                     >
                       {isEn ? "Confirm" : "确认"} <span className="text-[10px]">↵</span>
                     </button>
@@ -1034,18 +1168,53 @@ function ExploreInner() {
               {stage === "open" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(FLOW.open.intro)}</p>
-                  <div className="mt-2"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.open.hint)}</Hint></div>
-                  <div className="mt-4 flex justify-end">
+                  <textarea
+                    rows={4}
+                    value={input + (interim ? " " + interim : "")}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder={
+                      listening ? t("input.placeholderListening") : t("input.placeholderOpen")
+                    }
+                    className="mt-4 w-full resize-y rounded-xl border border-black/[0.08] bg-white p-3.5 text-sm leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-brand"
+                  />
+                  <div className="mt-4 flex items-center justify-between">
                     <button
-                      onClick={() => setStage("resume")}
-                      className="text-xs text-muted-foreground transition-colors hover:text-brand"
+                      onClick={() => setStage("starting")}
+                      className="text-xs text-muted-foreground hover:text-brand"
                     >
-                      {L(FLOW.open.skip)}
+                      {isEn ? "Back" : "上一步"}
                     </button>
+                    <div className="flex items-center gap-2">
+                      {voiceSupported && (
+                        <button
+                          onClick={toggleVoice}
+                          className={`flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors ${
+                            listening ? "bg-brand text-white" : "bg-muted text-muted-foreground hover:text-brand"
+                          }`}
+                          aria-label={isEn ? "Voice input" : "语音输入"}
+                          title={isEn ? "Voice input" : "语音输入"}
+                        >
+                          🎙
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setStage("resume")}
+                        className="text-xs text-muted-foreground transition-colors hover:text-brand"
+                      >
+                        {L(FLOW.open.skip)}
+                      </button>
+                      <button
+                        onClick={submitDock}
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand px-4 py-1.5 text-xs font-medium text-white"
+                      >
+                        {isEn ? "Continue" : "继续"} <span className="text-[10px]">↵</span>
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
 
+              {/* 简历：上传后停在本页，确认后才继续 */}
               {/* 简历 */}
               {stage === "resume" && (
                 <>
@@ -1081,6 +1250,10 @@ function ExploreInner() {
                         ? isEn
                           ? "Uploading…"
                           : "正在上传…"
+                        : resume.fileName
+                        ? isEn
+                          ? "Replace file"
+                          : "重新上传"
                         : L(FLOW.resume.upload)}
                     </button>
                     <button
@@ -1088,14 +1261,26 @@ function ExploreInner() {
                       disabled={uploading}
                       className="rounded-xl border border-black/[0.08] bg-white px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-muted disabled:opacity-40"
                     >
-                      {L(FLOW.resume.later)}
+                      {resume.fileName ? (isEn ? "Continue" : "继续") : L(FLOW.resume.later)}
                     </button>
                   </div>
+                  {uploadError && <p className="mt-2 text-[11px] text-rose-600">{uploadError}</p>}
                   {resume.fileName && (
-                    <p className="mt-3 text-[11px] text-muted-foreground">
-                      {t("resume.selected", { name: resume.fileName })}
-                      {resume.text ? ` · ${L(FLOW.resume.parsed).replace("{count}", String(resume.text.replace(/\s/g, "").length))}` : ""}
-                    </p>
+                    <div className="mt-3 flex items-start justify-between gap-3 text-[11px] leading-5 text-muted-foreground">
+                      <p>
+                        {t("resume.selected", { name: resume.fileName })}
+                        {resume.text
+                          ? ` · ${L(FLOW.resume.parsed).replace("{count}", String(parsedChars))}`
+                          : ""}
+                      </p>
+                      <button
+                        onClick={removeResume}
+                        disabled={uploading}
+                        className="shrink-0 text-muted-foreground transition-colors hover:text-brand"
+                      >
+                        {isEn ? "Remove" : "删除"}
+                      </button>
+                    </div>
                   )}
                 </>
               )}
@@ -1104,7 +1289,6 @@ function ExploreInner() {
               {stage === "jd" && (
                 <>
                   <p className="text-sm font-semibold text-foreground">{L(FLOW.jd.title)}</p>
-                  <div className="mt-1"><Hint>{isEn ? "Tip: " : "提示："}{L(FLOW.jd.hint)}</Hint></div>
                   <textarea
                     rows={5}
                     value={input}
@@ -1131,68 +1315,45 @@ function ExploreInner() {
             </div>
           )}
 
-          {/* 底部输入 dock：建档昵称/岗位、开放题 */}
-          {(stage === "profile_name" || stage === "profile_role" || stage === "open") && (
-            <div className="mt-3 flex items-end gap-2 rounded-2xl border border-black/[0.07] bg-white p-2 focus-within:border-brand">
-              {voiceSupported && (
-                <button
-                  onClick={toggleVoice}
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base transition-colors ${
-                    listening ? "bg-brand text-white" : "bg-muted text-muted-foreground hover:text-brand"
-                  }`}
-                  aria-label={isEn ? "Voice input" : "语音输入"}
-                  title={isEn ? "Voice input" : "语音输入"}
-                >
-                  🎙
-                </button>
-              )}
-              <textarea
-                rows={1}
-                value={input + (interim ? " " + interim : "")}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  if (stage.startsWith("profile")) setProfileError("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    submitDock();
-                  }
-                }}
-                placeholder={
-                  listening
-                    ? t("input.placeholderListening")
-                    : stage === "profile_name"
-                    ? isEn
-                      ? "Your nickname"
-                      : "你的昵称"
-                    : stage === "profile_role"
-                    ? isEn
-                      ? "Your current role"
-                      : "你现在的岗位或主要工作"
-                    : t("input.placeholderOpen")
-                }
-                className="max-h-32 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground"
-              />
-              <button
-                onClick={submitDock}
-                disabled={
-                  (stage === "profile_name" && !input.trim()) ||
-                  (stage === "profile_role" && !input.trim())
-                }
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-sm text-white disabled:opacity-30"
-                aria-label={isEn ? "Send" : "发送"}
-              >
-                ↑
-              </button>
-            </div>
-          )}
-
-          <p className="mt-6 text-center text-[10px] leading-relaxed text-muted-foreground">
+          <p className="mt-6 border-t border-black/[0.05] pt-4 text-center text-[10px] leading-relaxed text-muted-foreground">
             {t("disclosure.ai")}
           </p>
         </div>
+
       </main>
     </div>
+  );
+}
+
+/** 选项行：左侧字母序号 + 整行可点 */
+function OptionRow({
+  label,
+  index,
+  active,
+  onClick,
+}: {
+  label: string;
+  index: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+        active ? "bg-brand-light/70 text-brand" : "text-foreground hover:bg-black/[0.035]"
+      }`}
+    >
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium ${
+          active ? "bg-brand text-white" : "bg-muted text-muted-foreground"
+        }`}
+      >
+        {String.fromCharCode(65 + index)}
+      </span>
+      <span className="text-sm leading-relaxed">{label}</span>
+    </button>
   );
 }

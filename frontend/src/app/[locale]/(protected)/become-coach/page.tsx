@@ -668,15 +668,15 @@ export default function BecomeCoachPage() {
         {/* 身份类型：Peer / Coach（二选一） */}
         <section className="mt-6">
           <p className="text-sm font-semibold">{t("tier.title")} <span className="text-red-500">*</span></p>
-          <p className="mt-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-            Peer 与 Coach 只能二选一。已有申请在审核中或已通过时，另一条路径不可申请；如需切换，请先撤回当前申请（撤回后 7 天冷却）。
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            两者只能选一个。已有申请在审核中或已通过时，需要先撤回才能换另一个。
           </p>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               type="button"
               onClick={() => setTier("peer")}
               className={`rounded-2xl border p-4 text-left transition-colors ${
-                tier === "peer" ? "border-brand bg-brand-light/40 ring-1 ring-brand" : "border-border bg-white hover:border-brand/50"
+                tier === "peer" ? "border-brand" : "border-border bg-white hover:border-black/20"
               }`}
             >
               <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
@@ -689,13 +689,10 @@ export default function BecomeCoachPage() {
               type="button"
               onClick={() => setTier("mentor")}
               className={`rounded-2xl border p-4 text-left transition-colors ${
-                tier === "mentor" ? "border-amber-400 bg-amber-50/60 ring-1 ring-amber-400" : "border-border bg-white hover:border-amber-300"
+                tier === "mentor" ? "border-brand" : "border-border bg-white hover:border-black/20"
               }`}
             >
               <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="#d97706" stroke="#b45309" strokeWidth="1">
-                  <path d="M3 8l4.5 4L12 5l4.5 7L21 8l-1.5 11h-15L3 8z" />
-                </svg>
                 {t("tier.mentorName")}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("tier.mentorDesc")}</p>
