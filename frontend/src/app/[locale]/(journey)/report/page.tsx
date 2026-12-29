@@ -7,12 +7,14 @@ import AppShell from "@/components/AppShell";
 import { Button } from "@/components/ui/Button";
 import { useTranslations, useLocale } from "next-intl";
 import { storeReport, syncReportToSupabase } from "@/lib/reportStore";
+import { readAnonReport, saveAnonReport, clearAnonReport, readAnonMarker } from "@/lib/anonReport";
 import { getStoredUser } from "@/lib/userStore";
 import { useAuth } from "@/lib/auth";
 import { authHeaders } from "@/lib/firebase";
 import { track } from "@/lib/analyticsClient";
 import { EVENTS } from "@/lib/analytics";
 import AssessmentCard from "@/components/AssessmentCard";
+import ReportResources from "@/components/ReportResources";
 import { SkeletonPanel } from "@/components/Skeleton";
 import type { AssessmentResult } from "@/lib/assessment/types";
 import { STARS, WORK_STYLES } from "@/lib/assessment/questionnaire";
@@ -406,14 +408,27 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
   const [focusDirection, setFocusDirection] = useState<string | undefined>(undefined);
   const [saveState, setSaveState] = useState<"idle" | "anon" | "ask" | "saved">("idle");
   const [tab, setTab] = useState<ModuleKey>("overview");
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const isEn = locale === "en";
+  const [fromAnonCopy, setFromAnonCopy] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [claimed, setClaimed] = useState(false);
+  const [claimError, setClaimError] = useState("");
 
   // 注册 / 登录后回到这份报告：报告内容此时已在本机，账号接上即可保存
   const signupHref = `/login?mode=signup&next=${encodeURIComponent(returnTo)}`;
   const signinHref = `/login?next=${encodeURIComponent(returnTo)}`;
 
   useEffect(() => {
+    // 匿名会话副本优先：刷新或前进后退时直接展示这一份，不重新问模型
+    if (!authLoading && !user && !focusDirection) {
+      const snapshot = readAnonReport<ReportData, UserProfileInput>();
+      if (snapshot?.report) {
+        setReport(snapshot.report);
+        setFromAnonCopy(true);
+        return;
+      }
+    }
     let cancelled = false;
     setReport(null);
     fetchReport(profile, locale, t, focusDirection)
@@ -430,7 +445,7 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusDirection]);
+  }, [focusDirection, authLoading, user]);
 
   const switchDirection = useCallback((dir: string) => {
     setFocusDirection(dir);
@@ -449,6 +464,15 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
         actionPlan: report.actionPlan,
         savedAt: Date.now(),
       };
+
+      // 匿名：正文只进 sessionStorage（关标签页即失效），localStorage 只留标记；
+      // 不自动入库，等用户点「这份是我的」
+      if (!user) {
+        saveAnonReport(report, profile);
+        setSaveState("anon");
+        return;
+      }
+
       storeReport(savedReportData);
 
       // 保存完整报告到 localStorage 供 coach 页面使用
@@ -502,6 +526,56 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
     const id = await syncReportToSupabase(data, user?.uid || "");
     if (id) setSaveState("saved");
   }, [report, user]);
+
+  /** 匿名报告入库：仅由用户点击触发，不做任何自动认领 */
+  const claimAnonReport = useCallback(async () => {
+    if (!report) return;
+    if (!user) {
+      window.location.href = signupHref;
+      return;
+    }
+    setClaiming(true);
+    setClaimError("");
+    try {
+      const res = await fetch("/api/db/report", {
+        method: "POST",
+        headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "claim",
+          report: {
+            match_score: report.matchScore ?? null,
+            current_assessment: report.currentAssessment,
+            feasibility: report.feasibility,
+            feasibility_explanation: report.feasibilityExplanation,
+            skills_to_acquire: report.skillsToAcquire,
+            action_plan: report.actionPlan,
+            possible_paths: report.possiblePaths,
+            recommended_companies: report.recommendedCompanies ?? [],
+            ai_replace_risk: report.aiReplaceRisk ?? null,
+            ai_replace_analysis: report.aiReplaceAnalysis ?? null,
+            risk_points: report.riskPoints ?? [],
+            resume_summary: report.resumeSummary ?? null,
+            choice_analysis: report.choiceAnalysis ?? null,
+            source: "anon_claim",
+            anon_id: readAnonMarker()?.anonId || "",
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`claim failed: ${res.status}`);
+      setClaimed(true);
+      setSaveState("saved");
+      // 入库后工作台需要同一份结论做上下文
+      localStorage.setItem("pathway:full-report", JSON.stringify(report));
+      if (report.possiblePaths[0]?.title) {
+        localStorage.setItem("pathway:primary-path", report.possiblePaths[0].title);
+      }
+      clearAnonReport();
+    } catch {
+      setClaimError(isEn ? "Couldn't save. Please try again." : "保存失败，请重试；报告还留在当前浏览器里。");
+    } finally {
+      setClaiming(false);
+    }
+  }, [report, user, signupHref, isEn]);
 
   if (!report) {
     return (
@@ -833,47 +907,49 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
             </div>
           )}
 
-          {saveState === "anon" && (
-            <div className="mt-4 rounded-2xl border border-border bg-white px-5 py-4">
-              <p className="text-sm font-medium text-foreground">
-                {isEn ? "Sign up to keep this report" : "注册后，这份报告会存进你的账户"}
-              </p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                {isEn
-                  ? "Right now it only lives on this device. After signing up you can open it anywhere."
-                  : "现在只存在这台设备上，换设备或下次打开就没了。"}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Link href={signupHref} className="btn-primary">
-                  {isEn ? "Sign up and save" : "注册并保存报告"}
-                </Link>
-                <Link href={signinHref} className="btn-secondary">
-                  {isEn ? "Sign in" : "已有账号，登录"}
-                </Link>
-              </div>
-            </div>
+          {report && (
+            <ReportResources
+              directions={report.possiblePaths.map((p) => p.title)}
+              skills={report.skillsToAcquire.map((s) => s.name)}
+              targetRole={profile.targetRole || ""}
+              isEn={isEn}
+            />
           )}
 
           <p className="mt-8 text-[11px] leading-5 text-muted-foreground">{t("aiBanner")}</p>
 
-          {!user && (
-            <section className="mt-6 rounded-2xl border border-border bg-white px-6 py-6 text-center">
-              <p className="text-base font-semibold text-foreground">
-                {isEn ? "Take this report with you" : "把这份报告带走"}
-              </p>
-              <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-muted-foreground">
-                {isEn
-                  ? "Sign up and your report is saved to your account, on any device."
-                  : "注册一个账号，报告会存下来，换设备也能继续看。"}
-              </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Link href={signupHref} className="btn-primary">
-                  {isEn ? "Sign up and save" : "注册并保存报告"}
-                </Link>
-                <Link href={signinHref} className="btn-secondary">
-                  {isEn ? "Sign in" : "已有账号，登录"}
-                </Link>
-              </div>
+          {(saveState === "anon" || claimed) && (
+            <section
+              id="signup-cta"
+              className="mt-6 scroll-mt-24 rounded-2xl border border-border bg-white px-5 py-5"
+            >
+              {claimed ? (
+                <p className="text-sm font-medium text-foreground">{t("anon.saved")}</p>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-foreground">{t("anon.title")}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{t("anon.body")}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      onClick={claimAnonReport}
+                      disabled={claiming}
+                      className="btn-primary disabled:opacity-60"
+                    >
+                      {claiming
+                        ? t("anon.saving")
+                        : user
+                        ? t("anon.claim")
+                        : t("anon.signupCta")}
+                    </button>
+                    {!user && (
+                      <Link href={signinHref} className="btn-secondary">
+                        {isEn ? "Sign in" : "已有账号，登录"}
+                      </Link>
+                    )}
+                  </div>
+                  {claimError && <p className="mt-2 text-xs text-rose-600">{claimError}</p>}
+                </>
+              )}
             </section>
           )}
 
@@ -888,6 +964,11 @@ function ReportContent({ profile, returnTo }: { profile: UserProfileInput; retur
               </Link>
               <button
                 onClick={() => {
+                  // 匿名状态下不把报告正文写进 localStorage，先让用户把报告存进账号
+                  if (!user) {
+                    window.location.href = signupHref;
+                    return;
+                  }
                   const primary = report.possiblePaths[0]?.title || profile.targetRole || "";
                   if (primary) localStorage.setItem("pathway:primary-path", primary);
                   localStorage.setItem("pathway:full-report", JSON.stringify(report));

@@ -93,8 +93,7 @@ function saveSkillItems(items: SkillItem[]) {
   localStorage.setItem(SKILL_ITEMS_KEY, JSON.stringify(items));
 }
 
-function seedFromReport(report: SavedReport | null): { actions: ActionItem[]; skills: SkillItem[] } {
-  if (!report) return { actions: [], skills: [] };
+function seedFromReport(report: SavedReport | null): { actions: ActionItem[]; skills: SkillItem[] } {  if (!report) return { actions: [], skills: [] };
 
   const actions: ActionItem[] = [];
   report.actionPlan.forEach((step, phaseIdx) => {
@@ -118,6 +117,16 @@ function seedFromReport(report: SavedReport | null): { actions: ActionItem[]; sk
   }));
 
   return { actions, skills };
+}
+
+const REPORT_SEED_KEY = "pathway:report-seed";
+
+/** 同一份报告内容指纹：技能顺序 + 行动项文字，避免每次进页面都重排 */
+function reportFingerprint(report: SavedReport | null): string {
+  if (!report) return "";
+  const skills = report.skillsToAcquire.map((s) => s.name).join("|");
+  const actions = report.actionPlan.flatMap((p) => p.details).join("|");
+  return `${skills}::${actions}`;
 }
 
 const categoryLabelKeys: Record<Category, string> = {
@@ -797,7 +806,31 @@ function DashboardPanel({ primaryPath, fullReport }: { primaryPath?: string; ful
     const savedActions = owned ? loadActionItems() : [];
     const savedSkills = owned ? loadSkillItems() : [];
 
-    if (savedActions.length === 0 && savedSkills.length === 0 && r) {
+    // 方向 / 技能优先级 / 行动项与报告保持一致：
+    // 报告换了（重新测评或换了方向）就用新报告的结论替换「来自报告」的条目，用户自己加的条目保留
+    const fingerprint = reportFingerprint(r);
+    const seededFingerprint = owned ? localStorage.getItem(REPORT_SEED_KEY) || "" : "";
+
+    if (r && fingerprint !== seededFingerprint) {
+      const seeded = seedFromReport(r);
+      const mergedActions = [
+        ...seeded.actions,
+        ...savedActions.filter((a) => a.source === "user"),
+      ];
+      const mergedSkills = [
+        ...seeded.skills,
+        ...savedSkills.filter((s) => s.source === "user"),
+      ];
+      setActions(mergedActions);
+      setSkills(mergedSkills);
+      saveActionItems(mergedActions);
+      saveSkillItems(mergedSkills);
+      try {
+        localStorage.setItem(REPORT_SEED_KEY, fingerprint);
+      } catch {
+        /* ignore */
+      }
+    } else if (savedActions.length === 0 && savedSkills.length === 0 && r) {
       const seeded = seedFromReport(r);
       setActions(seeded.actions);
       setSkills(seeded.skills);

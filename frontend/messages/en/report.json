@@ -176,5 +176,13 @@
     "unnamedSkill": "Unnamed skill",
     "defaultPhase": "Phase",
     "unnamedPath": "Unnamed path"
+  },
+  "anon": {
+    "title": "This report only lives in this browser — close it and it is gone",
+    "body": "Save it to an account and you can open it on any device. Nothing is saved unless you do.",
+    "claim": "This one is mine — save it to my account",
+    "signupCta": "Sign up and save this report",
+    "saving": "Saving…",
+    "saved": "Saved to your account. You will find it under My reports."
   }
 }

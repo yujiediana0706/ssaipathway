@@ -52,6 +52,27 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ report: created });
       }
+      case 'claim': {
+        // 匿名报告认领：只有用户在前端明确点「这份是我的」才会走到这里。
+        // 本批次只做归属落库，不改 latest 读取逻辑、不写 is_current / rid。
+        const { report } = body;
+        if (!report || typeof report !== 'object') {
+          return NextResponse.json({ error: 'Missing report' }, { status: 400 });
+        }
+        const created = await db.createReport({ ...report, user_id: user.id });
+        const summary = summarizeReport(report as Record<string, unknown>);
+        if (summary) {
+          await addMemory(user.id, {
+            type: 'diagnosis',
+            title: '职业诊断分析',
+            content: summary,
+            tags: ['诊断', '职业方向'],
+            source: 'report',
+            importance: 5,
+          }).catch(() => null);
+        }
+        return NextResponse.json({ report: created });
+      }
       case 'latest': {
         const report = await db.getLatestReportByUserId(user.id);
         return NextResponse.json({ report });
